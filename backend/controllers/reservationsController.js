@@ -70,8 +70,13 @@ const createReservation = async (req, res) => {
 
     const seance = seances[0];
 
-    // Vérifier la capacité
-    if (seance.inscrits >= seance.capacite_max) {
+    // Nombre d'inscrits (compté depuis les réservations)
+    const [[{ inscrits }]] = await pool.execute(
+      'SELECT COUNT(*) AS inscrits FROM reservations WHERE seance_id = ?',
+      [seance_id]
+    );
+    const nbInscrits = Number(inscrits ?? 0);
+    if (nbInscrits >= (seance.capacite_max || 999)) {
       return res.status(400).json({
         success: false,
         message: 'La séance est complète'

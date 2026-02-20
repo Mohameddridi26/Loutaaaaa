@@ -1,13 +1,15 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Link, useSearchParams } from "react-router-dom";
-import { Camera, FileUp, ChevronRight, Dumbbell, CreditCard, Banknote, Building2, Landmark, CheckCircle } from "lucide-react";
+import { Link, useSearchParams, useNavigate } from "react-router-dom";
+import { Camera, FileUp, ChevronRight, Dumbbell, CreditCard, Banknote, CheckCircle, UserPlus } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { api } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   Form,
   FormControl,
@@ -25,16 +27,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { validerDetailsPaiement, methodesPaiementConfig } from "@/lib/paiement";
 import { useTarifs } from "@/contexts/TarifsContext";
 
-const methodesPaiement = ["carte_bancaire", "virement", "especes", "cheque"] as const;
+const methodesPaiement = ["carte_bancaire", "especes"] as const;
 
 const inscriptionSchema = z.object({
   nom: z.string().min(2, "Le nom doit contenir au moins 2 caractères"),
   prenom: z.string().min(2, "Le prénom doit contenir au moins 2 caractères"),
   email: z.string().email("Email invalide"),
+  password: z.string().min(6, "Le mot de passe doit contenir au moins 6 caractères"),
   telephone: z.string().min(8, "Numéro de téléphone invalide"),
   cin: z.string().min(5, "CIN invalide (min. 5 caractères)"),
   photo: z.custom<FileList>((val) => val instanceof FileList && val.length > 0, "Photo requise"),
@@ -43,6 +46,7 @@ const inscriptionSchema = z.object({
     "Certificat médical requis"
   ),
   assurance: z.custom<FileList>((val) => !val || (val instanceof FileList)).optional(),
+  forfait: z.string().optional(),
   methodePaiement: z.enum(methodesPaiement).optional(),
   // Champs paiement (optionnels dans le schéma, validés selon la méthode au submit)
   numeroCarte: z.string().optional(),
@@ -63,10 +67,11 @@ type InscriptionFormValues = z.infer<typeof inscriptionSchema>;
 
 const InscriptionPage = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const forfaitSelectionne = searchParams.get("forfait");
+  const forfaitFromUrl = searchParams.get("forfait");
   const { plans } = useTarifs();
-  const planSelectionne = plans.find((p) => p.name === forfaitSelectionne);
+  const { register: registerUser } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const certificatInputRef = useRef<HTMLInputElement>(null);
@@ -78,8 +83,10 @@ const InscriptionPage = () => {
       nom: "",
       prenom: "",
       email: "",
+      password: "",
       telephone: "",
       cin: "",
+      forfait: "",
       methodePaiement: undefined,
       numeroCarte: "",
       dateExpiration: "",
@@ -97,6 +104,14 @@ const InscriptionPage = () => {
   });
 
   const methodePaiement = form.watch("methodePaiement");
+  const forfaitChoisi = form.watch("forfait");
+  const planSelectionne = plans.find((p) => p.name === (forfaitChoisi || forfaitFromUrl));
+
+  useEffect(() => {
+    if (forfaitFromUrl && plans.length > 0 && !form.getValues("forfait")) {
+      form.setValue("forfait", forfaitFromUrl);
+    }
+  }, [forfaitFromUrl, plans.length, form]);
 
   const onSubmit = async (data: InscriptionFormValues) => {
     if (!data.methodePaiement) {
@@ -113,18 +128,9 @@ const InscriptionPage = () => {
       paymentDetails.dateExpiration = data.dateExpiration ?? "";
       paymentDetails.cvv = data.cvv ?? "";
       paymentDetails.titulaire = data.titulaire ?? "";
-    } else if (data.methodePaiement === "virement") {
-      paymentDetails.iban = data.iban ?? "";
-      paymentDetails.bic = data.bic ?? "";
-      paymentDetails.nomBanque = data.nomBanque ?? "";
     } else if (data.methodePaiement === "especes") {
       paymentDetails.montant = data.montant ?? "";
       paymentDetails.note = data.note ?? "";
-    } else if (data.methodePaiement === "cheque") {
-      paymentDetails.numeroCheque = data.numeroCheque ?? "";
-      paymentDetails.banque = data.banque ?? "";
-      paymentDetails.dateEcheance = data.dateEcheance ?? "";
-      paymentDetails.montant = data.montant ?? "";
     }
     const paymentResult = validerDetailsPaiement(data.methodePaiement, paymentDetails);
     if (!paymentResult.success) {
@@ -136,50 +142,109 @@ const InscriptionPage = () => {
       return;
     }
 
+    // Paiement par carte : valider la carte auprès de la base (carte_bancaire_test) AVANT de créer le compte
+    if (data.methodePaiement === "carte_bancaire") {
+      const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
+      if (!planPourPaiement) {
+        toast({
+          variant: "destructive",
+          title: "Forfait requis",
+          description: "Sélectionnez un forfait pour payer par carte.",
+        });
+        return;
+      }
+      const montantNum = parseFloat(String(planPourPaiement.price).replace(/\s/g, "")) || 0;
+      try {
+        await api.post("/api/paiements/valider-carte", {
+          montant: montantNum,
+          numero_carte: data.numeroCarte,
+          date_expiration: data.dateExpiration,
+          titulaire: data.titulaire,
+          cvv: data.cvv,
+        });
+      } catch (err: unknown) {
+        const e = err as { data?: { message?: string }; message?: string };
+        const msg = e?.data?.message ?? e?.message ?? "Carte invalide ou solde insuffisant.";
+        toast({
+          variant: "destructive",
+          title: "Paiement refusé",
+          description: msg,
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
-      await new Promise((r) => setTimeout(r, 1000));
-      console.log("Données inscription:", {
-        ...data,
-        photo: data.photo?.[0]?.name,
-        certificatMedical: data.certificatMedical?.[0]?.name,
-        assurance: data.assurance?.[0]?.name,
-        methodePaiement: data.methodePaiement,
-        detailsPaiement: paymentResult.data,
+      // 1. Créer le compte membre (email + mot de passe) en base
+      const user = await registerUser({
+        nom: data.nom,
+        prenom: data.prenom,
+        email: data.email,
+        password: data.password,
+        telephone: data.telephone,
+        cin: data.cin,
       });
+      if (!user) {
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: "Cet email est déjà utilisé ou une erreur est survenue.",
+        });
+        return;
+      }
+
+      // 2. Si paiement par carte : enregistrer le paiement et déduire le solde (utilisateur maintenant connecté)
+      const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
+      if (data.methodePaiement === "carte_bancaire" && planPourPaiement) {
+        const montantNum = parseFloat(String(planPourPaiement.price).replace(/\s/g, "")) || 0;
+        try {
+          await api.post("/api/paiements", {
+            montant: montantNum,
+            numero_carte: data.numeroCarte,
+            date_expiration: data.dateExpiration,
+            titulaire: data.titulaire,
+            cvv: data.cvv,
+          });
+        } catch (err: unknown) {
+          const e = err as { data?: { message?: string }; message?: string };
+          const msg = e?.data?.message ?? e?.message ?? "Paiement refusé.";
+          toast({
+            variant: "destructive",
+            title: "Paiement refusé",
+            description: msg,
+          });
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
+      // 3. Créer l'inscription (dossier) liée au membre
+      await api.post("/api/inscriptions", {
+        user_id: user.id,
+        nom: data.nom,
+        prenom: data.prenom,
+        email: data.email,
+        telephone: data.telephone,
+        cin: data.cin,
+        certificat_medical: !!data.certificatMedical?.length,
+        assurance: !!data.assurance?.length,
+        photo: !!data.photo?.length,
+        type_abonnement_demande: planPourPaiement?.name ?? planSelectionne?.name ?? null,
+        methode_paiement: data.methodePaiement,
+      });
+
       toast({
-        title: "Inscription soumise",
-        description:
-          "Votre dossier a été envoyé. Un administrateur validera votre inscription. Statut: En attente de validation.",
+        title: "Inscription envoyée",
+        description: "Votre dossier a été enregistré. Un administrateur validera votre demande. Vous recevrez l'accès à l'espace membre après acceptation.",
       });
-      form.reset({
-        nom: "",
-        prenom: "",
-        email: "",
-        telephone: "",
-        cin: "",
-        methodePaiement: undefined,
-        numeroCarte: "",
-        dateExpiration: "",
-        cvv: "",
-        titulaire: "",
-        iban: "",
-        bic: "",
-        nomBanque: "",
-        montant: "",
-        note: "",
-        numeroCheque: "",
-        banque: "",
-        dateEcheance: "",
-      });
-      if (photoInputRef.current) photoInputRef.current.value = "";
-      if (certificatInputRef.current) certificatInputRef.current.value = "";
-      if (assuranceInputRef.current) assuranceInputRef.current.value = "";
-    } catch {
+      navigate("/login", { replace: true });
+    } catch (err: unknown) {
+      const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Une erreur est survenue. Veuillez réessayer.";
       toast({
         variant: "destructive",
         title: "Erreur",
-        description: "Une erreur est survenue. Veuillez réessayer.",
+        description: msg,
       });
     } finally {
       setIsSubmitting(false);
@@ -280,6 +345,29 @@ const InscriptionPage = () => {
                       </FormItem>
                     )}
                   />
+
+                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-2">
+                    <h3 className="font-medium flex items-center gap-2 text-primary">
+                      <UserPlus className="w-4 h-4" />
+                      Créer votre compte membre
+                    </h3>
+                    <FormDescription>
+                      Choisissez un mot de passe pour vous connecter à votre espace membre après l'inscription.
+                    </FormDescription>
+                    <FormField
+                      control={form.control}
+                      name="password"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Mot de passe *</FormLabel>
+                          <FormControl>
+                            <Input type="password" placeholder="Min. 6 caractères" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
 
                   <FormField
                     control={form.control}
@@ -433,6 +521,38 @@ const InscriptionPage = () => {
 
                   <FormField
                     control={form.control}
+                    name="forfait"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Forfait d'abonnement *</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Choisir un forfait" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {plans.map((plan) => (
+                              <SelectItem key={plan.id ?? plan.name} value={plan.name}>
+                                <span className="font-medium">{plan.name}</span>
+                                <span className="text-muted-foreground ml-2">
+                                  — {plan.price} DT {plan.period}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          Obligatoire pour le paiement par carte. Le montant sera déduit de la carte de test.
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
                     name="methodePaiement"
                     render={({ field }) => (
                       <FormItem>
@@ -450,19 +570,9 @@ const InscriptionPage = () => {
                                 <CreditCard className="w-4 h-4" /> Carte bancaire
                               </span>
                             </SelectItem>
-                            <SelectItem value="virement">
-                              <span className="flex items-center gap-2">
-                                <Building2 className="w-4 h-4" /> Virement bancaire
-                              </span>
-                            </SelectItem>
                             <SelectItem value="especes">
                               <span className="flex items-center gap-2">
-                                <Banknote className="w-4 h-4" /> Espèces
-                              </span>
-                            </SelectItem>
-                            <SelectItem value="cheque">
-                              <span className="flex items-center gap-2">
-                                <Landmark className="w-4 h-4" /> Chèque
+                                <Banknote className="w-4 h-4" /> Espèces (liquide)
                               </span>
                             </SelectItem>
                           </SelectContent>
@@ -542,50 +652,6 @@ const InscriptionPage = () => {
                         </div>
                       )}
 
-                      {methodePaiement === "virement" && (
-                        <div className="grid gap-4 pt-2">
-                          <FormField
-                            control={form.control}
-                            name="iban"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>IBAN (15–34 caractères)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="FR76 1234 5678 9012 3456 7890 123" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="bic"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>BIC (8 ou 11 caractères)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="BNPAFRPP" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="nomBanque"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Nom de la banque (optionnel)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="BNP Paribas" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      )}
-
                       {methodePaiement === "especes" && (
                         <div className="grid gap-4 pt-2">
                           <FormField
@@ -609,63 +675,6 @@ const InscriptionPage = () => {
                                 <FormLabel>Note (optionnel)</FormLabel>
                                 <FormControl>
                                   <Input placeholder="Paiement à l'accueil" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      )}
-
-                      {methodePaiement === "cheque" && (
-                        <div className="grid gap-4 pt-2">
-                          <FormField
-                            control={form.control}
-                            name="numeroCheque"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Numéro du chèque (optionnel)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="123456" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="banque"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Nom de la banque *</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="Banque Populaire" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="dateEcheance"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Date d'échéance du chèque *</FormLabel>
-                                <FormControl>
-                                  <Input type="date" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="montant"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Montant (optionnel)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="Montant en DH" {...field} />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>

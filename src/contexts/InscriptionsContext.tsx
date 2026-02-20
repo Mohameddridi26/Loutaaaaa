@@ -1,10 +1,14 @@
-import { createContext, useContext, useState, ReactNode } from "react";
-import type { Inscription } from "@/lib/inscriptions";
-import { inscriptionsMock } from "@/lib/inscriptions";
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import type { Inscription, StatutInscription } from "@/lib/inscriptions";
+import { api } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface InscriptionsContextType {
   inscriptions: Inscription[];
   setInscriptions: React.Dispatch<React.SetStateAction<Inscription[]>>;
+  loading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
   ajouterInscription: (inscription: Inscription) => void;
   modifierInscription: (id: string, inscription: Partial<Inscription>) => void;
   supprimerInscription: (id: string) => void;
@@ -12,23 +16,70 @@ interface InscriptionsContextType {
 
 const InscriptionsContext = createContext<InscriptionsContextType | undefined>(undefined);
 
+function mapApiToInscription(i: Record<string, unknown>): Inscription {
+  const dateSoumission = i.date_soumission;
+  return {
+    id: String(i.id ?? ""),
+    nom: String(i.nom ?? ""),
+    prenom: String(i.prenom ?? ""),
+    email: String(i.email ?? ""),
+    telephone: String(i.telephone ?? ""),
+    cin: String(i.cin ?? ""),
+    dateSoumission: typeof dateSoumission === "string" ? dateSoumission.slice(0, 10) : "",
+    statut: (i.statut as StatutInscription) ?? "en_attente_validation",
+    certificatMedical: Boolean(i.certificat_medical),
+    assurance: Boolean(i.assurance),
+    photo: Boolean(i.photo),
+    piecesManquantes: Array.isArray(i.piecesManquantes) ? (i.piecesManquantes as string[]) : [],
+    typeAbonnementDemande: i.type_abonnement_demande as Inscription["typeAbonnementDemande"],
+    methodePaiement: i.methode_paiement as Inscription["methodePaiement"],
+  };
+}
+
 export const InscriptionsProvider = ({ children }: { children: ReactNode }) => {
-  const [inscriptions, setInscriptions] = useState<Inscription[]>(inscriptionsMock);
+  const { user } = useAuth();
+  const [inscriptions, setInscriptions] = useState<Inscription[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const ajouterInscription = (inscription: Inscription) => {
+  const refetch = useCallback(async () => {
+    if (user?.role !== "admin") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.get<{ inscriptions: unknown[] }>("/api/inscriptions");
+      if (data.success && Array.isArray(data.inscriptions)) {
+        setInscriptions(data.inscriptions.map((i: Record<string, unknown>) => mapApiToInscription(i)));
+      }
+    } catch (err) {
+      setInscriptions([]);
+      setError(err instanceof Error ? err.message : "Erreur chargement inscriptions");
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.role]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  const ajouterInscription = useCallback((inscription: Inscription) => {
     setInscriptions((prev) => [...prev, inscription]);
-  };
+  }, []);
 
-  const modifierInscription = (id: string, inscription: Partial<Inscription>) => {
+  const modifierInscription = useCallback((id: string, inscription: Partial<Inscription>) => {
     setInscriptions((prev) => prev.map((i) => (i.id === id ? { ...i, ...inscription } : i)));
-  };
+  }, []);
 
-  const supprimerInscription = (id: string) => {
+  const supprimerInscription = useCallback((id: string) => {
     setInscriptions((prev) => prev.filter((i) => i.id !== id));
-  };
+  }, []);
 
   return (
-    <InscriptionsContext.Provider value={{ inscriptions, setInscriptions, ajouterInscription, modifierInscription, supprimerInscription }}>
+    <InscriptionsContext.Provider value={{ inscriptions, setInscriptions, loading, error, refetch, ajouterInscription, modifierInscription, supprimerInscription }}>
       {children}
     </InscriptionsContext.Provider>
   );

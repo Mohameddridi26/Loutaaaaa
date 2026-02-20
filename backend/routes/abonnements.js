@@ -1,6 +1,6 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
-const { getAllAbonnements, getAbonnementByUserId, createAbonnement, renewAbonnement } = require('../controllers/abonnementsController');
+const { getAllAbonnements, getAbonnementByUserId, createAbonnement, updateAbonnement, renewAbonnement } = require('../controllers/abonnementsController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
 router.use(authenticateToken);
@@ -11,8 +11,11 @@ router.get('/', requireRole('admin'), getAllAbonnements);
 // Obtenir l'abonnement d'un membre
 router.get('/user/:userId', getAbonnementByUserId);
 
-// CrÃ©er un abonnement (admin)
-router.post('/', requireRole('admin'), createAbonnement);
+// Créer un abonnement (admin ou membre pour soi-même après inscription)
+router.post('/', requireRole('admin', 'membre'), createAbonnement);
+
+// Mettre à jour un abonnement (statut)
+router.put('/:id', requireRole('admin'), updateAbonnement);
 
 // Renouveler un abonnement
 router.put('/:id/renew', renewAbonnement);

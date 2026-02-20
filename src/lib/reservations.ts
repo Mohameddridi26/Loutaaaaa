@@ -1,6 +1,7 @@
 export interface Reservation {
   id: string;
   membreId: string;
+  membreNom?: string; // Nom du membre (pour affichage admin)
   seanceId: string;
   dateReservation: string; // Date de la réservation (quand le membre a réservé)
   dateSeance: string; // Date de la séance réservée

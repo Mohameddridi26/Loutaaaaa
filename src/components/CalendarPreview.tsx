@@ -38,9 +38,9 @@ const weekDays = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 type ViewMode = "semaine" | "mois";
 
 const CalendarPreview = () => {
-  const { seances, modifierSeance } = useSeances();
-  const { reservations, ajouterReservation, annulerReservation, membreEstInscrit } = useReservations();
-  const { user, isMembre } = useAuth();
+  const { seances, refetch: refetchSeances } = useSeances();
+  const { reservations, reserverSeance, annulerReservationApi, membreEstInscrit, getReservationsSeance } = useReservations();
+  const { user, isMembre, isAdmin } = useAuth();
   const { toast } = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>("semaine");
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -151,72 +151,52 @@ const CalendarPreview = () => {
     setConfirmationDialogOpen(true);
   };
 
-  const handleAnnulerReservation = (seanceId: string) => {
+  const handleAnnulerReservation = async (seanceId: string) => {
     if (!user || !isMembre) return;
 
     const reservation = reservations.find((r) => r.membreId === user.id && r.seanceId === seanceId);
     if (!reservation) return;
 
-    const seance = seances.find((s) => s.id === seanceId);
-    if (seance) {
-      // Décrémenter le nombre d'inscrits
-      const nouveauxInscrits = Math.max(0, (seance.inscrits ?? 0) - 1);
-      modifierSeance(seanceId, { inscrits: nouveauxInscrits });
+    const result = await annulerReservationApi(reservation.id);
+    if (result.success) {
+      await refetchSeances();
+      toast({
+        title: "Réservation annulée",
+        description: "Votre réservation a été annulée avec succès.",
+      });
+    } else {
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: result.message ?? "Impossible d'annuler la réservation.",
+      });
     }
-
-    annulerReservation(reservation.id);
-    toast({
-      title: "Réservation annulée",
-      description: "Votre réservation a été annulée avec succès.",
-    });
   };
 
-  const confirmerReservation = () => {
+  const confirmerReservation = async () => {
     if (!user || !isMembre || !seanceAReserver) return;
 
     const seance = seances.find((s) => s.id === seanceAReserver);
     if (!seance) return;
 
-    // Vérifier à nouveau la capacité
-    const inscritsActuels = seance.inscrits ?? 0;
-    if (seance.capaciteMax && inscritsActuels >= seance.capaciteMax) {
+    setConfirmationDialogOpen(false);
+    const seanceIdToReserve = seanceAReserver;
+    setSeanceAReserver(null);
+
+    const result = await reserverSeance(seanceIdToReserve);
+    if (result.success) {
+      await refetchSeances();
+      toast({
+        title: "Réservation confirmée",
+        description: `Vous avez réservé la séance de ${coursData[seance.activite].nom} le ${format(new Date(seance.date), "d MMMM yyyy", { locale: fr })}.`,
+      });
+    } else {
       toast({
         variant: "destructive",
-        title: "Séance complète",
-        description: "Cette séance est maintenant complète.",
+        title: "Réservation impossible",
+        description: result.message ?? "Impossible de réserver cette séance.",
       });
-      setConfirmationDialogOpen(false);
-      setSeanceAReserver(null);
-      return;
     }
-
-    // Créer la réservation
-    const nouvelleReservation = {
-      id: `res${Date.now()}`,
-      membreId: user.id,
-      seanceId: seanceAReserver,
-      dateReservation: new Date().toISOString().split("T")[0],
-      dateSeance: seance.date,
-      heureDebut: seance.heureDebut,
-      heureFin: seance.heureFin,
-      activite: coursData[seance.activite].nom,
-      coach: seance.coach,
-      salle: seance.salle,
-    };
-
-    ajouterReservation(nouvelleReservation);
-
-    // Incrémenter le nombre d'inscrits dans la séance
-    const nouveauxInscrits = (seance.inscrits ?? 0) + 1;
-    modifierSeance(seanceAReserver, { inscrits: nouveauxInscrits });
-
-    toast({
-      title: "Réservation confirmée",
-      description: `Vous avez réservé la séance de ${coursData[seance.activite].nom} le ${format(new Date(seance.date), "d MMMM yyyy", { locale: fr })}.`,
-    });
-
-    setConfirmationDialogOpen(false);
-    setSeanceAReserver(null);
   };
 
   return (
@@ -370,6 +350,7 @@ const CalendarPreview = () => {
                   const estInscrit = user && isMembre && membreEstInscrit(user.id, seance.id);
                   const placesDisponibles = seance.capaciteMax ? seance.capaciteMax - (seance.inscrits ?? 0) : null;
                   const estComplet = seance.capaciteMax && (seance.inscrits ?? 0) >= seance.capaciteMax;
+                  const reservationsSeance = getReservationsSeance(seance.id);
 
                   return (
                     <div
@@ -419,6 +400,16 @@ const CalendarPreview = () => {
                                 <span className="text-green-500 ml-1">({placesDisponibles} disponibles)</span>
                               )}
                             </p>
+                          </div>
+                        )}
+                        {isAdmin && reservationsSeance.length > 0 && (
+                          <div className="mt-2 pt-2 border-t border-border/50">
+                            <p className="text-xs font-medium text-muted-foreground mb-1">Inscrits à cette séance :</p>
+                            <ul className="text-xs text-muted-foreground space-y-0.5">
+                              {reservationsSeance.map((r) => (
+                                <li key={r.id}>{r.membreNom ?? `Membre #${r.membreId.slice(0, 8)}`}</li>
+                              ))}
+                            </ul>
                           </div>
                         )}
                         {isMembre && user && (

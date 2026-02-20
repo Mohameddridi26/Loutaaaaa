@@ -8,11 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import type { UserRole } from "@/contexts/AuthContext";
-import { useEffect } from "react";
-
 const LoginPage = () => {
-  const { login, user } = useAuth();
+  const { login } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -25,32 +22,40 @@ const LoginPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    
-    // Déterminer le rôle avant le login pour la redirection
-    const DEMO_ACCOUNTS = [
-      { email: "admin@fitzone.com", password: "admin123", role: "admin" as UserRole },
-      { email: "membre@fitzone.com", password: "membre123", role: "membre" as UserRole },
-      { email: "coach@fitzone.com", password: "coach123", role: "coach" as UserRole },
-    ];
-    
-    const account = DEMO_ACCOUNTS.find(
-      (a) => a.email.toLowerCase() === email.toLowerCase() && a.password === password
-    );
-    
-    const success = await login(email, password);
+
+    const loggedInUser = await login(email, password);
     setIsSubmitting(false);
-    
-    if (success && account) {
-      toast({ title: "Connexion réussie", description: "Bienvenue !" });
-      // Rediriger selon le rôle
-      if (account.role === "membre") {
+
+    if (loggedInUser) {
+      if (loggedInUser.role === "membre") {
+        const statut = loggedInUser.statut_membre ?? null;
+        if (statut === "EN_ATTENTE") {
+          toast({
+            title: "Demande en attente",
+            description: "Votre demande est en attente de validation. Vous pourrez accéder à l'espace membre une fois acceptée.",
+            variant: "default",
+          });
+          return;
+        }
+        if (statut === "REFUSE") {
+          toast({
+            variant: "destructive",
+            title: "Demande refusée",
+            description: "Votre demande a été refusée. Contactez l'accueil pour plus d'informations.",
+          });
+          return;
+        }
+        toast({ title: "Connexion réussie", description: "Bienvenue sur votre espace membre !" });
         navigate("/espace-membre", { replace: true });
-      } else if (account.role === "admin") {
-        navigate(from === "/" || from === "/login" ? "/admin" : from, { replace: true });
-      } else if (account.role === "coach") {
-        navigate("/espace-coach", { replace: true });
       } else {
-        navigate(from, { replace: true });
+        toast({ title: "Connexion réussie", description: "Bienvenue !" });
+        if (loggedInUser.role === "admin") {
+          navigate(from === "/" || from === "/login" ? "/admin" : from, { replace: true });
+        } else if (loggedInUser.role === "coach") {
+          navigate("/espace-coach", { replace: true });
+        } else {
+          navigate(from, { replace: true });
+        }
       }
     } else {
       toast({
@@ -114,12 +119,11 @@ const LoginPage = () => {
 
             <div className="mt-6 p-4 bg-secondary/50 rounded-lg">
               <p className="text-xs font-semibold text-muted-foreground mb-2">
-                Comptes démo
+                Comptes de test (base de données)
               </p>
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p><strong>Admin:</strong> admin@fitzone.com / admin123</p>
-                <p><strong>Membre:</strong> membre@fitzone.com / membre123</p>
-                <p><strong>Coach:</strong> coach@fitzone.com / coach123</p>
+                <p>Créez des membres et coaches via l’admin ou l’API.</p>
               </div>
             </div>
 

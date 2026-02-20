@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ReservationsProvider } from "@/contexts/ReservationsContext";
 import { ReportsProvider } from "@/contexts/ReportsContext";
+import { NotificationsProvider } from "@/contexts/NotificationsContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Index from "./pages/Index";
 import ServicesPage from "./pages/ServicesPage";
@@ -27,7 +28,9 @@ import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
 import CoursDescriptionPage from "./pages/CoursDescriptionPage";
 import PaiementAbonnementPage from "./pages/PaiementAbonnementPage";
+import DemandesInscriptionPage from "./pages/DemandesInscriptionPage";
 import NotFound from "./pages/NotFound";
+import { NotificationToast } from "./components/NotificationToast";
 
 const queryClient = new QueryClient();
 
@@ -38,15 +41,17 @@ const App = () => (
         <AuthProvider>
           <SeancesProvider>
             <ReservationsProvider>
-              <ReportsProvider>
+                <ReportsProvider>
                 <DemandesAbonnementProvider>
                   <TarifsProvider>
                     <InscriptionsProvider>
+                    <NotificationsProvider>
                       <AbonnementsProvider>
                         <TooltipProvider>
           <Toaster />
           <Sonner />
           <BrowserRouter>
+          <NotificationToast />
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/services" element={<ServicesPage />} />
@@ -86,6 +91,14 @@ const App = () => (
               }
             />
             <Route
+              path="/demandes-inscription"
+              element={
+                <ProtectedRoute requiredRole="admin">
+                  <DemandesInscriptionPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/espace-membre"
               element={
                 <ProtectedRoute requiredRole="membre">
@@ -94,7 +107,23 @@ const App = () => (
               }
             />
             <Route
+              path="/espace-membre/:tab"
+              element={
+                <ProtectedRoute requiredRole="membre">
+                  <UserPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/espace-coach"
+              element={
+                <ProtectedRoute requiredRole="coach">
+                  <CoachPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/espace-coach/:tab"
               element={
                 <ProtectedRoute requiredRole="coach">
                   <CoachPage />
@@ -122,6 +151,7 @@ const App = () => (
         </BrowserRouter>
       </TooltipProvider>
       </AbonnementsProvider>
+      </NotificationsProvider>
       </InscriptionsProvider>
       </TarifsProvider>
       </DemandesAbonnementProvider>

@@ -5,7 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import heroImage from "@/assets/hero-gym.jpg";
 
 const Hero = () => {
-  const { isAuthenticated, isMembre } = useAuth();
+  const { isAuthenticated, isMembreActif } = useAuth();
   return (
     <section id="accueil" className="relative min-h-screen flex items-center pt-20">
       {/* Background gradient overlay */}
@@ -36,7 +36,7 @@ const Hero = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              {isAuthenticated && isMembre ? (
+              {isAuthenticated && isMembreActif ? (
                 <Button className="btn-primary-glow flex items-center gap-2 text-lg" asChild>
                   <Link to="/espace-membre">
                     <Sparkles className="w-5 h-5" />

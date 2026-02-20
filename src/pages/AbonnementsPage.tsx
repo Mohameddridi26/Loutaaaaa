@@ -39,7 +39,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { abonnementsMock, type Abonnement, type StatutAbonnement } from "@/lib/abonnements";
+import { type Abonnement, type StatutAbonnement } from "@/lib/abonnements";
+import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -53,11 +54,11 @@ const statutConfig: Record<StatutAbonnement, { label: string; className: string 
 
 const AbonnementsPage = () => {
   const { toast } = useToast();
+  const { abonnements, renouvelerAbonnement, modifierAbonnement } = useAbonnements();
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<string>("tous");
   const [selectedAbonnement, setSelectedAbonnement] = useState<Abonnement | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [abonnements] = useState(abonnementsMock);
 
   const openDetails = (a: Abonnement) => {
     setSelectedAbonnement(a);
@@ -98,12 +99,24 @@ const AbonnementsPage = () => {
     return { actifs, aRenouveler, revenusActifs };
   }, [abonnements]);
 
-  const handleRenouveler = (a: Abonnement) => {
-    toast({ title: "Renouvellement", description: `Renouvellement initié pour ${a.membreNom}` });
+  const handleRenouveler = async (a: Abonnement) => {
+    try {
+      await renouvelerAbonnement(a.id, a.type, a.prix);
+      toast({ title: "Renouvellement effectué", description: `L'abonnement de ${a.membreNom} a été renouvelé.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors du renouvellement.";
+      toast({ variant: "destructive", title: "Erreur", description: msg });
+    }
   };
 
-  const handleSuspendre = (a: Abonnement) => {
-    toast({ title: "Suspension", description: `Abonnement de ${a.membreNom} suspendu` });
+  const handleSuspendre = async (a: Abonnement) => {
+    try {
+      await modifierAbonnement(a.id, { statut: "suspendu" });
+      toast({ title: "Abonnement suspendu", description: `L'abonnement de ${a.membreNom} a été suspendu.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de la suspension.";
+      toast({ variant: "destructive", title: "Erreur", description: msg });
+    }
   };
 
   const formatDate = (dateStr: string) =>

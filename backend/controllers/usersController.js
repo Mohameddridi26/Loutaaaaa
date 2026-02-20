@@ -103,7 +103,19 @@ const deleteUser = async (req, res) => {
       });
     }
 
-    // Supprimer (les foreign keys gèrent les cascades)
+    const user = users[0];
+
+    // Si c'est un coach : supprimer d'abord ses séances (sinon FK seances.coach_id bloque la suppression)
+    if (user.role === 'coach') {
+      const [coaches] = await pool.execute('SELECT id FROM coaches WHERE user_id = ?', [id]);
+      if (coaches.length > 0) {
+        const coachId = coaches[0].id;
+        // Les réservations sont supprimées en CASCADE quand on supprime la séance
+        await pool.execute('DELETE FROM seances WHERE coach_id = ?', [coachId]);
+      }
+    }
+
+    // Puis supprimer l'utilisateur (CASCADE supprimera coach, coach_specialites, coach_salles, etc.)
     await pool.execute('DELETE FROM users WHERE id = ?', [id]);
 
     res.json({

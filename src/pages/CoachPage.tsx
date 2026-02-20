@@ -1,17 +1,14 @@
-import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   Calendar,
   Clock,
   MapPin,
   Users,
-  User,
-  Edit,
-  Plus,
-  Trash2,
   CheckCircle,
   AlertTriangle,
   Send,
+  Trash2,
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -36,21 +33,28 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSeances } from "@/contexts/SeancesContext";
 import { useReservations } from "@/contexts/ReservationsContext";
 import { useReports } from "@/contexts/ReportsContext";
+import { useNotifications } from "@/contexts/NotificationsContext";
 import { useToast } from "@/hooks/use-toast";
 import { coursData } from "@/lib/cours";
 import { typesReportConfig, statutReportConfig, type TypeReport } from "@/lib/reports";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Disponibilite,
-  joursSemaine,
-} from "@/lib/coach";
-import { disponibilitesMock } from "@/lib/coach";
+const COACH_TABS = ["profil", "seances", "signalements"] as const;
+type CoachTab = (typeof COACH_TABS)[number];
 
 const CoachPage = () => {
-  const { user } = useAuth();
+  const { tab: tabParam } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const currentTab: CoachTab =
+    tabParam && COACH_TABS.includes(tabParam as CoachTab)
+      ? (tabParam as CoachTab)
+      : "profil";
+
+  const { user, updateProfile } = useAuth();
   const { seances, modifierSeance } = useSeances();
   const { reservations, getReservationsSeance } = useReservations();
-  const { getReportsAuteur, ajouterReport } = useReports();
+  const { getReportsAuteur, ajouterReport, supprimerReportApi, refetch: refetchReports } = useReports();
+  const { markAsConsulted } = useNotifications();
   const { toast } = useToast();
   
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
@@ -60,17 +64,40 @@ const CoachPage = () => {
     description: "",
   });
 
-  // État pour les disponibilités
-  const [disponibilites, setDisponibilites] = useState<Disponibilite[]>(disponibilitesMock);
-  const [disponibiliteDialogOpen, setDisponibiliteDialogOpen] = useState(false);
-  const [disponibiliteEdit, setDisponibiliteEdit] = useState<Disponibilite | null>(null);
-  const [nouvelleDisponibilite, setNouvelleDisponibilite] = useState<Omit<Disponibilite, "id">>({
-    jourSemaine: 1,
-    heureDebut: "08:00",
-    heureFin: "12:00",
+  const [editProfilDialogOpen, setEditProfilDialogOpen] = useState(false);
+  const [profilModifie, setProfilModifie] = useState({
+    nom: user?.nom || "",
+    prenom: user?.prenom || "",
+    telephone: user?.telephone || "",
+    cin: user?.cin || "",
   });
 
+  useEffect(() => {
+    if (user) {
+      setProfilModifie({
+        nom: user.nom || "",
+        prenom: user.prenom || "",
+        telephone: user.telephone || "",
+        cin: user.cin || "",
+      });
+    }
+  }, [user]);
 
+  useEffect(() => {
+    if (location.pathname === "/espace-coach") navigate("/espace-coach/profil", { replace: true });
+  }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    if (currentTab === "signalements") refetchReports();
+  }, [currentTab, refetchReports]);
+
+  useEffect(() => {
+    if (currentTab === "signalements" && user) {
+      const mesReports = getReportsAuteur(user.id);
+      const avecReponse = mesReports.filter((r) => r.reponseAdmin);
+      if (avecReponse.length > 0) markAsConsulted("reponses-signalements", avecReponse.length);
+    }
+  }, [currentTab, user, getReportsAuteur, markAsConsulted]);
 
   // Nom complet du coach (utilisé pour filtrer les séances)
   const nomCompletCoach = user ? `${user.prenom} ${user.nom}`.trim() : "";
@@ -93,83 +120,6 @@ const CoachPage = () => {
   }, [seancesCoach]);
 
   const formatDate = (dateStr: string) => format(new Date(dateStr), "d MMMM yyyy", { locale: fr });
-
-  // Fonction: consulterPlanning() - Affiche le planning du coach
-  // Afficher toutes les séances (passées et futures) pour avoir un planning complet
-  const planningProchainesSeances = useMemo(() => {
-    return seancesTriees; // Afficher toutes les séances du coach
-  }, [seancesTriees]);
-
-  // Fonction: modifierDisponibilites()
-  const ouvrirDialogDisponibilite = (disponibilite?: Disponibilite) => {
-    if (disponibilite) {
-      setDisponibiliteEdit(disponibilite);
-      setNouvelleDisponibilite({
-        jourSemaine: disponibilite.jourSemaine,
-        heureDebut: disponibilite.heureDebut,
-        heureFin: disponibilite.heureFin,
-      });
-    } else {
-      setDisponibiliteEdit(null);
-      setNouvelleDisponibilite({
-        jourSemaine: 1,
-        heureDebut: "08:00",
-        heureFin: "12:00",
-      });
-    }
-    setDisponibiliteDialogOpen(true);
-  };
-
-  const fermerDialogDisponibilite = () => {
-    setDisponibiliteDialogOpen(false);
-    setDisponibiliteEdit(null);
-  };
-
-  const sauvegarderDisponibilite = () => {
-    if (nouvelleDisponibilite.heureDebut >= nouvelleDisponibilite.heureFin) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "L'heure de début doit être antérieure à l'heure de fin.",
-      });
-      return;
-    }
-
-    if (disponibiliteEdit) {
-      // Modifier
-      setDisponibilites((prev) =>
-        prev.map((d) =>
-          d.id === disponibiliteEdit.id
-            ? { ...disponibiliteEdit, ...nouvelleDisponibilite }
-            : d
-        )
-      );
-      toast({
-        title: "Disponibilité modifiée",
-        description: "Votre disponibilité a été mise à jour avec succès.",
-      });
-    } else {
-      // Ajouter
-      const nouvelle: Disponibilite = {
-        id: `d${Date.now()}`,
-        ...nouvelleDisponibilite,
-      };
-      setDisponibilites((prev) => [...prev, nouvelle]);
-      toast({
-        title: "Disponibilité ajoutée",
-        description: "Votre nouvelle disponibilité a été enregistrée.",
-      });
-    }
-    fermerDialogDisponibilite();
-  };
-
-  const supprimerDisponibilite = (id: string) => {
-    setDisponibilites((prev) => prev.filter((d) => d.id !== id));
-    toast({
-      title: "Disponibilité supprimée",
-      description: "La disponibilité a été supprimée avec succès.",
-    });
-  };
 
   // Fonction: consulterSeances() - Affiche les séances du coach
   const seancesAvecDetails = useMemo(() => {
@@ -204,159 +154,66 @@ const CoachPage = () => {
                   Bonjour, <span className="text-gradient-gold">{user?.prenom}</span>
                 </h1>
                 <p className="text-muted-foreground mt-1">
-                  Gérez votre planning, vos disponibilités et vos séances.
+                  Gérez votre planning et vos séances.
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Tabs */}
+          {/* Tabs - la nav est dans la navbar en haut */}
           <div className="glass-card p-6">
-            <Tabs defaultValue="planning" className="w-full">
-              <TabsList className="grid w-full grid-cols-4 mb-6 bg-secondary">
-                <TabsTrigger value="planning" className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4" />
-                  Planning
-                </TabsTrigger>
-                <TabsTrigger value="disponibilites" className="flex items-center gap-2">
-                  <Clock className="w-4 h-4" />
-                  Disponibilités
-                </TabsTrigger>
-                <TabsTrigger value="seances" className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4" />
-                  Séances
-                </TabsTrigger>
-                <TabsTrigger value="signalements" className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4" />
-                  Signalements
-                </TabsTrigger>
-              </TabsList>
-
-              {/* Tab: Planning */}
-              <TabsContent value="planning">
-                <h2 className="font-display text-xl font-bold mb-4">Mon planning</h2>
+            <Tabs
+              value={currentTab}
+              className="w-full"
+              onValueChange={(v) => navigate(`/espace-coach/${v}`)}
+            >
+              {/* Tab: Profil */}
+              <TabsContent value="profil">
+                <h2 className="font-display text-xl font-bold mb-4">Mon profil</h2>
                 <p className="text-muted-foreground mb-6">
-                  Consultez vos prochaines séances programmées.
+                  Vos informations personnelles et de contact.
                 </p>
-                {planningProchainesSeances.length === 0 ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p className="font-medium text-lg">Aucune séance programmée</p>
-                    <p className="text-sm mt-2">
-                      {seances.length === 0 
-                        ? "Aucune séance n'a été créée pour vous. Contactez l'administrateur."
-                        : `Aucune séance trouvée pour ${nomCompletCoach || "votre compte"}.`}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {planningProchainesSeances.map((seance) => {
-                      const reservationsSeance = getReservationsSeance(seance.id);
-                      const dateSeance = new Date(seance.date + "T" + seance.heureDebut);
-                      const maintenant = new Date();
-                      const estPasse = dateSeance < maintenant;
-                      
-                      return (
-                        <Card key={seance.id} className={`bg-secondary/30 border-border ${estPasse ? "opacity-75" : ""}`}>
-                          <CardContent className="flex items-center justify-between p-4">
-                            <div className="flex items-center gap-4 flex-1">
-                              <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center">
-                                <Clock className="w-6 h-6 text-primary" />
-                              </div>
-                              <div className="flex-1">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <p className="font-semibold">
-                                    {coursData[seance.activite]?.nom || seance.activite}
-                                  </p>
-                                  {estPasse && (
-                                    <Badge variant="secondary" className="text-xs">
-                                      Passée
-                                    </Badge>
-                                  )}
-                                  {!estPasse && (
-                                    <Badge variant="outline" className="text-xs bg-green-500/20 text-green-500 border-green-500/30">
-                                      À venir
-                                    </Badge>
-                                  )}
-                                </div>
-                                <p className="text-sm text-muted-foreground">
-                                  {formatDate(seance.date)} de {seance.heureDebut} à {seance.heureFin}
-                                </p>
-                                <p className="text-xs text-muted-foreground mt-1">
-                                  <MapPin className="w-3 h-3 inline mr-1" />
-                                  {seance.salle} • {reservationsSeance.length} / {seance.capaciteMax || 0} inscrits
-                                </p>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      );
-                    })}
-                  </div>
-                )}
-              </TabsContent>
-
-              {/* Tab: Disponibilités */}
-              <TabsContent value="disponibilites">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="font-display text-xl font-bold">Mes disponibilités</h2>
-                    <p className="text-muted-foreground text-sm mt-1">
-                      Définissez vos créneaux de disponibilité hebdomadaires.
-                    </p>
-                  </div>
-                  <Button onClick={() => ouvrirDialogDisponibilite()}>
-                    <Plus className="w-4 h-4 mr-2" />
-                    Ajouter une disponibilité
-                  </Button>
+                <div className="grid md:grid-cols-2 gap-6">
+                  <Card className="bg-secondary/30 border-border">
+                    <CardHeader>
+                      <CardTitle className="text-base">Identité</CardTitle>
+                      <CardDescription>Informations personnelles</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      <p><span className="text-muted-foreground">Nom:</span> {user?.nom} {user?.prenom}</p>
+                      <p><span className="text-muted-foreground">Email:</span> {user?.email}</p>
+                      <p><span className="text-muted-foreground">Téléphone:</span> {user?.telephone || "Non renseigné"}</p>
+                      <p><span className="text-muted-foreground">CIN:</span> {user?.cin || "Non renseigné"}</p>
+                      <p><span className="text-muted-foreground">Rôle:</span> Coach</p>
+                    </CardContent>
+                  </Card>
+                  <Card className="bg-secondary/30 border-border">
+                    <CardHeader>
+                      <CardTitle className="text-base">Modifier mon profil</CardTitle>
+                      <CardDescription>Mettez à jour vos informations personnelles</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setProfilModifie({
+                            nom: user?.nom || "",
+                            prenom: user?.prenom || "",
+                            telephone: user?.telephone || "",
+                            cin: user?.cin || "",
+                          });
+                          setEditProfilDialogOpen(true);
+                        }}
+                      >
+                        Modifier mon profil
+                      </Button>
+                    </CardContent>
+                  </Card>
                 </div>
-                {disponibilites.length === 0 ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Clock className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p className="font-medium text-lg">Aucune disponibilité définie</p>
-                    <p className="text-sm mt-2">Ajoutez vos créneaux de disponibilité.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {disponibilites.map((disponibilite) => (
-                      <Card key={disponibilite.id} className="bg-secondary/30 border-border">
-                        <CardContent className="flex items-center justify-between p-4">
-                          <div className="flex items-center gap-4">
-                            <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center">
-                              <Clock className="w-6 h-6 text-primary" />
-                            </div>
-                            <div>
-                              <p className="font-semibold">{joursSemaine[disponibilite.jourSemaine]}</p>
-                              <p className="text-sm text-muted-foreground">
-                                {disponibilite.heureDebut} - {disponibilite.heureFin}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => ouvrirDialogDisponibilite(disponibilite)}
-                            >
-                              <Edit className="w-4 h-4" />
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="text-destructive hover:text-destructive"
-                              onClick={() => supprimerDisponibilite(disponibilite.id)}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                )}
               </TabsContent>
 
-              {/* Tab: Séances */}
+              {/* Tab: Séances - toutes les séances (passées et à venir) */}
               <TabsContent value="seances">
                 <h2 className="font-display text-xl font-bold mb-4">Mes séances</h2>
                 <p className="text-muted-foreground mb-6">
@@ -372,12 +229,12 @@ const CoachPage = () => {
                   <div className="space-y-4">
                     {seancesAvecDetails.map((seance) => {
                       const reservationsSeance = getReservationsSeance(seance.id);
-                      const dateSeance = new Date(seance.date);
+                      const dateSeance = new Date(seance.date + "T" + seance.heureDebut);
                       const maintenant = new Date();
                       const estPasse = dateSeance < maintenant;
 
                       return (
-                        <Card key={seance.id} className="bg-secondary/30 border-border">
+                        <Card key={seance.id} className={`bg-secondary/30 border-border ${estPasse ? "opacity-90" : ""}`}>
                           <CardContent className="p-4">
                             <div className="flex items-start justify-between">
                               <div className="flex items-start gap-4 flex-1">
@@ -461,8 +318,8 @@ const CoachPage = () => {
                       {mesReports.map((report) => (
                         <Card key={report.id} className="bg-secondary/30 border-border">
                           <CardContent className="p-4">
-                            <div className="flex items-start justify-between">
-                              <div className="flex-1">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 mb-2">
                                   <p className="font-semibold">{report.titre}</p>
                                   <Badge
@@ -495,6 +352,23 @@ const CoachPage = () => {
                                   </div>
                                 )}
                               </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                onClick={async () => {
+                                  if (!window.confirm("Supprimer ce signalement ? Cette action est irréversible.")) return;
+                                  const result = await supprimerReportApi(report.id);
+                                  if (result.success) {
+                                    toast({ title: "Signalement supprimé", description: "Votre signalement a été supprimé." });
+                                  } else {
+                                    toast({ title: "Erreur", description: result.message ?? "Impossible de supprimer.", variant: "destructive" });
+                                  }
+                                }}
+                                title="Supprimer le signalement"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
                             </div>
                           </CardContent>
                         </Card>
@@ -509,78 +383,87 @@ const CoachPage = () => {
       </main>
       <Footer />
 
-      {/* Dialog: Modifier/Ajouter Disponibilité */}
-      <Dialog open={disponibiliteDialogOpen} onOpenChange={setDisponibiliteDialogOpen}>
+      {/* Dialog: Modifier le profil */}
+      <Dialog open={editProfilDialogOpen} onOpenChange={setEditProfilDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {disponibiliteEdit ? "Modifier la disponibilité" : "Ajouter une disponibilité"}
-            </DialogTitle>
+            <DialogTitle>Modifier mon profil</DialogTitle>
             <DialogDescription>
-              Définissez le jour et les horaires de votre disponibilité.
+              Mettez à jour vos informations personnelles.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="jourSemaine">Jour de la semaine</Label>
-              <Select
-                value={nouvelleDisponibilite.jourSemaine.toString()}
-                onValueChange={(value) =>
-                  setNouvelleDisponibilite((prev) => ({
-                    ...prev,
-                    jourSemaine: parseInt(value),
-                  }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {joursSemaine.map((jour, index) => (
-                    <SelectItem key={index} value={index.toString()}>
-                      {jour}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="heureDebut">Heure de début</Label>
+                <Label htmlFor="nom">Nom</Label>
                 <Input
-                  id="heureDebut"
-                  type="time"
-                  value={nouvelleDisponibilite.heureDebut}
-                  onChange={(e) =>
-                    setNouvelleDisponibilite((prev) => ({
-                      ...prev,
-                      heureDebut: e.target.value,
-                    }))
-                  }
+                  id="nom"
+                  value={profilModifie.nom}
+                  onChange={(e) => setProfilModifie((prev) => ({ ...prev, nom: e.target.value }))}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="heureFin">Heure de fin</Label>
+                <Label htmlFor="prenom">Prénom</Label>
                 <Input
-                  id="heureFin"
-                  type="time"
-                  value={nouvelleDisponibilite.heureFin}
-                  onChange={(e) =>
-                    setNouvelleDisponibilite((prev) => ({
-                      ...prev,
-                      heureFin: e.target.value,
-                    }))
-                  }
+                  id="prenom"
+                  value={profilModifie.prenom}
+                  onChange={(e) => setProfilModifie((prev) => ({ ...prev, prenom: e.target.value }))}
                 />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="telephone">Téléphone</Label>
+              <Input
+                id="telephone"
+                value={profilModifie.telephone}
+                onChange={(e) => setProfilModifie((prev) => ({ ...prev, telephone: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cin">CIN</Label>
+              <Input
+                id="cin"
+                value={profilModifie.cin}
+                onChange={(e) => setProfilModifie((prev) => ({ ...prev, cin: e.target.value }))}
+              />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={fermerDialogDisponibilite}>
+            <Button variant="outline" onClick={() => setEditProfilDialogOpen(false)}>
               Annuler
             </Button>
-            <Button onClick={sauvegarderDisponibilite}>
-              {disponibiliteEdit ? "Modifier" : "Ajouter"}
+            <Button
+              onClick={async () => {
+                if (!user || !profilModifie.nom || !profilModifie.prenom) {
+                  toast({
+                    variant: "destructive",
+                    title: "Champs manquants",
+                    description: "Le nom et le prénom sont obligatoires.",
+                  });
+                  return;
+                }
+                const result = await updateProfile(user.id, {
+                  nom: profilModifie.nom,
+                  prenom: profilModifie.prenom,
+                  telephone: profilModifie.telephone,
+                  cin: profilModifie.cin,
+                });
+                if (result.success) {
+                  toast({
+                    title: "Profil modifié",
+                    description: "Vos informations ont été mises à jour avec succès.",
+                  });
+                  setEditProfilDialogOpen(false);
+                } else {
+                  toast({
+                    variant: "destructive",
+                    title: "Erreur",
+                    description: result.message ?? "Impossible de mettre à jour le profil.",
+                  });
+                }
+              }}
+            >
+              Enregistrer
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -645,7 +528,7 @@ const CoachPage = () => {
               Annuler
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
                 if (!user || !nouveauReport.type || !nouveauReport.titre || !nouveauReport.description) {
                   toast({
                     variant: "destructive",
@@ -654,21 +537,29 @@ const CoachPage = () => {
                   });
                   return;
                 }
-                ajouterReport({
+                const result = await ajouterReport({
                   auteurId: user.id,
                   auteurNom: `${user.prenom} ${user.nom}`,
-                  auteurEmail: user.email,
+                  auteurEmail: user.email ?? "",
                   auteurRole: "coach",
                   type: nouveauReport.type,
                   titre: nouveauReport.titre,
                   description: nouveauReport.description,
                 });
-                toast({
-                  title: "Signalement envoyé",
-                  description: "Votre signalement a été envoyé à l'administrateur.",
-                });
-                setNouveauReport({ type: "" as TypeReport | "", titre: "", description: "" });
-                setReportDialogOpen(false);
+                if (result.success) {
+                  toast({
+                    title: "Signalement envoyé",
+                    description: "Votre signalement a été envoyé à l'administrateur. Vous recevrez sa réponse ici.",
+                  });
+                  setNouveauReport({ type: "" as TypeReport | "", titre: "", description: "" });
+                  setReportDialogOpen(false);
+                } else {
+                  toast({
+                    variant: "destructive",
+                    title: "Erreur",
+                    description: result.message ?? "Impossible d'envoyer le signalement.",
+                  });
+                }
               }}
             >
               <Send className="w-4 h-4 mr-2" />

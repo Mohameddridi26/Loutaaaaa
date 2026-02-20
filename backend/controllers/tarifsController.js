@@ -110,8 +110,49 @@ const updateTarif = async (req, res) => {
   }
 };
 
+// Supprimer un tarif (admin)
+const deleteTarif = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [abonnements] = await pool.execute(
+      'SELECT id FROM abonnements WHERE tarif_id = ? LIMIT 1',
+      [id]
+    );
+    if (abonnements.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Impossible de supprimer ce tarif : des abonnements y sont rattachés.'
+      });
+    }
+
+    await pool.execute('DELETE FROM tarif_features WHERE tarif_id = ?', [id]);
+    const [result] = await pool.execute('DELETE FROM tarifs WHERE id = ?', [id]);
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Tarif non trouvé'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Tarif supprimé avec succès'
+    });
+  } catch (error) {
+    console.error('Erreur deleteTarif:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
 module.exports = {
   getAllTarifs,
   createTarif,
-  updateTarif
+  updateTarif,
+  deleteTarif
 };

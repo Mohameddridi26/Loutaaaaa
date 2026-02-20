@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute = ({ children, requiredRole, requireAuth, blockAdmin }: ProtectedRouteProps) => {
-  const { user, isLoading, isAdmin } = useAuth();
+  const { user, isLoading, isAdmin, isMembreActif } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -55,6 +55,11 @@ const ProtectedRoute = ({ children, requiredRole, requireAuth, blockAdmin }: Pro
     if (requiredRole === "coach") {
       return <Navigate to="/" replace />;
     }
+  }
+
+  // Membre : accès à l'espace membre uniquement si statut ACTIF
+  if (requiredRole === "membre" && user.role === "membre" && !isMembreActif) {
+    return <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;

@@ -66,11 +66,28 @@ const timeOverlaps = (start1, end1, start2, end2) => {
   return start1Minutes < end2Minutes && end1Minutes > start2Minutes;
 };
 
+// Générer un numéro membre unique : FIT-ANNEE-0001, 0002, ...
+const generateNumeroMembre = async (pool) => {
+  const year = new Date().getFullYear();
+  const prefix = `FIT-${year}-`;
+  const [rows] = await pool.execute(
+    `SELECT numero_membre FROM users WHERE numero_membre LIKE ? ORDER BY numero_membre DESC LIMIT 1`,
+    [`${prefix}%`]
+  );
+  let nextNum = 1;
+  if (rows.length > 0 && rows[0].numero_membre) {
+    const last = String(rows[0].numero_membre).replace(prefix, '');
+    nextNum = parseInt(last, 10) + 1;
+  }
+  return `${prefix}${String(nextNum).padStart(4, '0')}`;
+};
+
 module.exports = {
   generateId,
   formatDate,
   formatTime,
   calculateEndDate,
   isPastDate,
-  timeOverlaps
+  timeOverlaps,
+  generateNumeroMembre
 };

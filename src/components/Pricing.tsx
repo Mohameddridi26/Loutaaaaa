@@ -6,9 +6,9 @@ import { useTarifs } from "@/contexts/TarifsContext";
 
 const Pricing = () => {
   const { isMembre, isAdmin } = useAuth();
-  const { plans } = useTarifs();
-  
-  // Filtrer uniquement les plans actifs pour l'affichage public
+  const { plans, loading } = useTarifs();
+
+  // Uniquement les plans actifs venant du backend / base de données
   const plansActifs = plans.filter((p) => p.actif);
 
   return (
@@ -28,7 +28,17 @@ const Pricing = () => {
           </p>
         </div>
 
-        {/* Pricing Grid */}
+        {/* Pricing Grid - données depuis le backend / base de données */}
+        {loading ? (
+          <div className="text-center py-12 text-muted-foreground">
+            Chargement des forfaits...
+          </div>
+        ) : plansActifs.length === 0 ? (
+          <div className="text-center py-12 text-muted-foreground max-w-md mx-auto">
+            <p className="font-medium">Aucun forfait disponible pour le moment.</p>
+            <p className="text-sm mt-2">Les tarifs sont gérés par l'administrateur et affichés depuis la base de données.</p>
+          </div>
+        ) : (
         <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
           {plansActifs.map((plan) => (
             <div
@@ -89,6 +99,7 @@ const Pricing = () => {
             </div>
           ))}
         </div>
+        )}
       </div>
     </section>
   );

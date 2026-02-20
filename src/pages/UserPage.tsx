@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect, useCallback } from "react";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   User,
   CreditCard,
@@ -10,6 +10,7 @@ import {
   XCircle,
   AlertTriangle,
   Send,
+  Trash2,
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -17,17 +18,20 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { format } from "date-fns";
+import { format, differenceInDays } from "date-fns";
 import { fr } from "date-fns/locale";
+import { api } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReservations } from "@/contexts/ReservationsContext";
 import { useSeances } from "@/contexts/SeancesContext";
 import { useReports } from "@/contexts/ReportsContext";
+import { useNotifications } from "@/contexts/NotificationsContext";
 import { useInscriptions } from "@/contexts/InscriptionsContext";
 import { useTarifs } from "@/contexts/TarifsContext";
 import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { useToast } from "@/hooks/use-toast";
 import { typesReportConfig, statutReportConfig, type TypeReport } from "@/lib/reports";
+import { schemaCarteBancaire, methodesPaiementConfig } from "@/lib/paiement";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -41,19 +45,82 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+const VALID_TABS = ["profil", "abonnement", "reservations", "documents", "signalements"] as const;
+type TabValue = (typeof VALID_TABS)[number];
+
 const UserPage = () => {
+  const { tab: tabParam } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const currentTab: TabValue = (tabParam && VALID_TABS.includes(tabParam as TabValue)) ? (tabParam as TabValue) : "profil";
+
   const { user } = useAuth();
-  const { getReservationsMembre, annulerReservation } = useReservations();
-  const { seances, modifierSeance } = useSeances();
-  const { getReportsAuteur, ajouterReport } = useReports();
+  const { getReservationsMembre, annulerReservationApi, refetch: refetchReservations } = useReservations();
+  const { refetch: refetchSeances } = useSeances();
+  const { getReportsAuteur, ajouterReport, supprimerReportApi, refetch: refetchReports } = useReports();
+  const { markAsConsulted } = useNotifications();
   const { ajouterInscription } = useInscriptions();
   const { plans } = useTarifs();
-  const { getAbonnementMembre, renouvelerAbonnement, ajouterAbonnement } = useAbonnements();
+  const { getAbonnementMembre, ajouterAbonnement } = useAbonnements();
   const { inscriptions } = useInscriptions();
   const { toast } = useToast();
-  
-  // Récupérer l'abonnement réel du membre
-  const abonnementMembre = user ? getAbonnementMembre(user.id) : undefined;
+
+  // Abonnement du membre : chargé depuis l'API (pour les membres) ou depuis le contexte (admin)
+  const [abonnementMembreApi, setAbonnementMembreApi] = useState<{
+    type: string;
+    dateDebut: string;
+    dateFin: string;
+    prix: number;
+    statut: string;
+    id: string;
+  } | null>(null);
+  const fetchAbonnementMembre = useCallback(() => {
+    if (!user?.id || user.role !== "membre") {
+      setAbonnementMembreApi(null);
+      return Promise.resolve();
+    }
+    return api
+      .get<{ success: boolean; abonnement: Record<string, unknown> | null }>(`/api/abonnements/user/${user.id}`)
+      .then((data) => {
+        if (!data.success) {
+          setAbonnementMembreApi(null);
+          return;
+        }
+        const a = data.abonnement;
+        if (!a) {
+          setAbonnementMembreApi(null);
+          return;
+        }
+        const typeRaw = String(a.type ?? a.tarif_name ?? "mensuel").toLowerCase();
+        const typeDisplay =
+          typeRaw === "trimestriel"
+            ? "Trimestriel"
+            : typeRaw === "annuel"
+              ? "Annuel"
+              : "Mensuel";
+        setAbonnementMembreApi({
+          id: String(a.id),
+          type: typeDisplay,
+          dateDebut: String(a.date_debut ?? "").slice(0, 10),
+          dateFin: String(a.date_fin ?? "").slice(0, 10),
+          prix: Number(a.tarif_price ?? a.prix ?? 0),
+          statut: (a.statut as string) ?? "actif",
+        });
+      })
+      .catch(() => setAbonnementMembreApi(null));
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    fetchAbonnementMembre();
+  }, [fetchAbonnementMembre]);
+
+  useEffect(() => {
+    if (user?.id && user?.role === "membre") {
+      refetchReservations();
+    }
+  }, [user?.id, user?.role, refetchReservations]);
+
+  const abonnementMembre = abonnementMembreApi ?? (user ? getAbonnementMembre(user.id) : undefined);
   
   // Récupérer les documents depuis l'inscription validée
   const documentsMembre = user
@@ -95,6 +162,14 @@ const UserPage = () => {
   // États pour le changement d'abonnement
   const [abonnementDialogOpen, setAbonnementDialogOpen] = useState(false);
   const [abonnementSelectionne, setAbonnementSelectionne] = useState<string>("");
+  const [paiementDialogOpen, setPaiementDialogOpen] = useState(false);
+  const [paiementCarte, setPaiementCarte] = useState({
+    numeroCarte: "",
+    dateExpiration: "",
+    cvv: "",
+    titulaire: "",
+  });
+  const [planEnCoursPaiement, setPlanEnCoursPaiement] = useState<{ name: string; price: string } | null>(null);
   
   // Mettre à jour le profil modifié quand l'utilisateur change
   useEffect(() => {
@@ -119,30 +194,47 @@ const UserPage = () => {
   const formatDate = (dateStr: string) =>
     format(new Date(dateStr), "d MMMM yyyy", { locale: fr });
 
-  const handleAnnulerReservation = (reservationId: string) => {
+  const handleAnnulerReservation = async (reservationId: string) => {
     const reservation = reservationsMembre.find((r) => r.id === reservationId);
     if (!reservation) return;
 
-    const seance = seances.find((s) => s.id === reservation.seanceId);
-    if (seance) {
-      // Décrémenter le nombre d'inscrits
-      const nouveauxInscrits = Math.max(0, (seance.inscrits ?? 0) - 1);
-      modifierSeance(reservation.seanceId, { inscrits: nouveauxInscrits });
+    const result = await annulerReservationApi(reservationId);
+    if (result.success) {
+      await refetchSeances();
+      toast({
+        title: "Réservation annulée",
+        description: "Votre réservation a été annulée avec succès.",
+      });
+    } else {
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: result.message ?? "Impossible d'annuler la réservation.",
+      });
     }
-
-    annulerReservation(reservationId);
-    toast({
-      title: "Réservation annulée",
-      description: "Votre réservation a été annulée avec succès.",
-    });
   };
+
+  useEffect(() => {
+    if (location.pathname === "/espace-membre") navigate("/espace-membre/profil", { replace: true });
+  }, [location.pathname, navigate]);
+  useEffect(() => {
+    if (currentTab === "signalements") refetchReports();
+  }, [currentTab, refetchReports]);
+
+  useEffect(() => {
+    if (currentTab === "signalements" && user) {
+      const mesReports = getReportsAuteur(user.id);
+      const avecReponse = mesReports.filter((r) => r.reponseAdmin);
+      if (avecReponse.length > 0) markAsConsulted("reponses-signalements", avecReponse.length);
+    }
+  }, [currentTab, user, getReportsAuteur, markAsConsulted]);
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="pt-24 pb-20">
         <div className="container mx-auto px-4 lg:px-8">
-          {/* Header */}
+          {/* En-tête Espace Membre (contenu principal) */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
             <div className="flex items-center gap-4">
               <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center font-display text-2xl font-bold text-primary">
@@ -162,32 +254,16 @@ const UserPage = () => {
             </div>
           </div>
 
-          {/* Tabs */}
+          {/* Contenu de l'onglet (la nav est dans la barre principale en haut) */}
           <div className="glass-card p-6">
-            <Tabs defaultValue="profil" className="w-full">
-              <TabsList className="grid w-full grid-cols-5 mb-6 bg-secondary">
-                <TabsTrigger value="profil" className="flex items-center gap-2">
-                  <User className="w-4 h-4" />
-                  Mon profil
-                </TabsTrigger>
-                <TabsTrigger value="abonnement" className="flex items-center gap-2">
-                  <CreditCard className="w-4 h-4" />
-                  Mon abonnement
-                </TabsTrigger>
-                <TabsTrigger value="reservations" className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4" />
-                  Mes réservations
-                </TabsTrigger>
-                <TabsTrigger value="documents" className="flex items-center gap-2">
-                  <FileText className="w-4 h-4" />
-                  Mes documents
-                </TabsTrigger>
-                <TabsTrigger value="signalements" className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4" />
-                  Signalements
-                </TabsTrigger>
-              </TabsList>
-
+            <Tabs
+              value={currentTab}
+              className="w-full"
+              onValueChange={(value) => {
+                if (value === "signalements") refetchReports();
+                navigate(`/espace-membre/${value}`);
+              }}
+            >
               <TabsContent value="profil">
                 <h2 className="font-display text-xl font-bold mb-4">Données personnelles</h2>
                 <p className="text-muted-foreground mb-6">
@@ -249,44 +325,99 @@ const UserPage = () => {
                   Détails de votre abonnement et dates de validité.
                 </p>
                 {abonnementMembre ? (
-                  <Card className="bg-secondary/30 border-border max-w-xl">
-                    <CardHeader>
-                      <div className="flex items-center justify-between">
-                        <CardTitle>{abonnementMembre.type}</CardTitle>
-                        <Badge className="bg-green-500/20 text-green-500 border-green-500/30">
-                          {abonnementMembre.statut === "actif" ? "Actif" : abonnementMembre.statut === "expire" ? "Expiré" : "À renouveler"}
-                        </Badge>
-                      </div>
-                      <CardDescription>Abonnement {abonnementMembre.statut === "actif" ? "actif" : abonnementMembre.statut}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Prix</span>
-                        <span className="font-semibold">{abonnementMembre.prix.toLocaleString("fr-TN")} DT</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Début</span>
-                        <span>{formatDate(abonnementMembre.dateDebut)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Fin</span>
-                        <span>{formatDate(abonnementMembre.dateFin)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Renouvellement auto</span>
-                        <span>{abonnementMembre.renouvellementAuto ? "Oui" : "Non"}</span>
-                      </div>
-                      <div className="pt-4 border-t border-border">
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={() => setAbonnementDialogOpen(true)}
-                        >
-                          Renouveler ou changer de forfait
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
+                  (() => {
+                    const dateFin = abonnementMembre.dateFin;
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const finDate = dateFin ? new Date(dateFin) : null;
+                    if (finDate) finDate.setHours(0, 0, 0, 0);
+                    const joursRestants = finDate ? differenceInDays(finDate, today) : null;
+                    const resteLabel =
+                      joursRestants === null
+                        ? null
+                        : joursRestants > 0
+                          ? `Expire dans ${joursRestants} jour${joursRestants > 1 ? "s" : ""}`
+                          : joursRestants === 0
+                            ? "Expire aujourd'hui"
+                            : `Expiré depuis ${-joursRestants} jour${-joursRestants > 1 ? "s" : ""}`;
+                    return (
+                      <Card className="bg-secondary/30 border-border max-w-xl">
+                        <CardHeader>
+                          <div className="flex items-center justify-between">
+                            <CardTitle>Type d'abonnement : {abonnementMembre.type}</CardTitle>
+                            <Badge className="bg-green-500/20 text-green-500 border-green-500/30">
+                              {abonnementMembre.statut === "actif" ? "Actif" : abonnementMembre.statut === "expire" ? "Expiré" : "À renouveler"}
+                            </Badge>
+                          </div>
+                          <CardDescription>
+                            {resteLabel ?? "Dates de validité ci-dessous."}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          {resteLabel && (
+                            <div className="flex justify-between items-center rounded-lg bg-muted/50 px-4 py-3">
+                              <span className="text-muted-foreground font-medium">Temps restant</span>
+                              <span className={joursRestants !== null && joursRestants <= 7 ? "text-amber-500 font-semibold" : "font-semibold"}>
+                                {resteLabel}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Prix</span>
+                            <span className="font-semibold">{abonnementMembre.prix.toLocaleString("fr-TN")} DT</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Début</span>
+                            <span>{formatDate(abonnementMembre.dateDebut)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Fin</span>
+                            <span>{formatDate(abonnementMembre.dateFin)}</span>
+                          </div>
+                          {"renouvellementAuto" in abonnementMembre && (
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">Renouvellement auto</span>
+                              <span>{abonnementMembre.renouvellementAuto ? "Oui" : "Non"}</span>
+                            </div>
+                          )}
+                          <div className="pt-4 border-t border-border flex flex-wrap gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setAbonnementSelectionne(abonnementMembre?.type ?? "");
+                                setAbonnementDialogOpen(true);
+                              }}
+                            >
+                              Renouveler
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                const dateFinAb = abonnementMembre?.dateFin ? new Date(abonnementMembre.dateFin) : null;
+                                const aujourdhui = new Date();
+                                aujourdhui.setHours(0, 0, 0, 0);
+                                if (dateFinAb) dateFinAb.setHours(0, 0, 0, 0);
+                                if (dateFinAb && dateFinAb > aujourdhui) {
+                                  toast({
+                                    variant: "destructive",
+                                    title: "Changer de forfait",
+                                    description: "Vous devez terminer cet abonnement avant de changer. Fin le " + formatDate(abonnementMembre!.dateFin) + ".",
+                                  });
+                                  return;
+                                }
+                                setAbonnementSelectionne("");
+                                setAbonnementDialogOpen(true);
+                              }}
+                            >
+                              Changer de forfait
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })()
                 ) : (
                   <Card className="bg-secondary/30 border-border max-w-xl">
                     <CardContent className="p-6 text-center">
@@ -440,8 +571,8 @@ const UserPage = () => {
                       {mesReports.map((report) => (
                         <Card key={report.id} className="bg-secondary/30 border-border">
                           <CardContent className="p-4">
-                            <div className="flex items-start justify-between">
-                              <div className="flex-1">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 mb-2">
                                   <p className="font-semibold">{report.titre}</p>
                                   <Badge
@@ -474,6 +605,23 @@ const UserPage = () => {
                                   </div>
                                 )}
                               </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                onClick={async () => {
+                                  if (!window.confirm("Supprimer ce signalement ? Cette action est irréversible.")) return;
+                                  const result = await supprimerReportApi(report.id);
+                                  if (result.success) {
+                                    toast({ title: "Signalement supprimé", description: "Votre signalement a été supprimé." });
+                                  } else {
+                                    toast({ title: "Erreur", description: result.message ?? "Impossible de supprimer.", variant: "destructive" });
+                                  }
+                                }}
+                                title="Supprimer le signalement"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
                             </div>
                           </CardContent>
                         </Card>
@@ -547,7 +695,7 @@ const UserPage = () => {
               Annuler
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
                 if (!user || !nouveauReport.type || !nouveauReport.titre || !nouveauReport.description) {
                   toast({
                     variant: "destructive",
@@ -556,21 +704,29 @@ const UserPage = () => {
                   });
                   return;
                 }
-                ajouterReport({
+                const result = await ajouterReport({
                   auteurId: user.id,
                   auteurNom: `${user.prenom} ${user.nom}`,
-                  auteurEmail: user.email,
+                  auteurEmail: user.email ?? "",
                   auteurRole: "membre",
                   type: nouveauReport.type,
                   titre: nouveauReport.titre,
                   description: nouveauReport.description,
                 });
-                toast({
-                  title: "Signalement envoyé",
-                  description: "Votre signalement a été envoyé à l'administrateur.",
-                });
-                setNouveauReport({ type: "" as TypeReport | "", titre: "", description: "" });
-                setReportDialogOpen(false);
+                if (result.success) {
+                  toast({
+                    title: "Signalement envoyé",
+                    description: "Votre signalement a été envoyé à l'administrateur.",
+                  });
+                  setNouveauReport({ type: "" as TypeReport | "", titre: "", description: "" });
+                  setReportDialogOpen(false);
+                } else {
+                  toast({
+                    variant: "destructive",
+                    title: "Erreur",
+                    description: result.message ?? "Impossible d'envoyer le signalement.",
+                  });
+                }
               }}
             >
               <Send className="w-4 h-4 mr-2" />
@@ -668,7 +824,7 @@ const UserPage = () => {
           <DialogHeader>
             <DialogTitle>Renouveler ou changer d'abonnement</DialogTitle>
             <DialogDescription>
-              Sélectionnez un nouveau forfait. Votre demande sera envoyée à l'administrateur pour validation.
+              Renouveler le même forfait : possible à tout moment. Changer de forfait : possible uniquement à l'expiration de l'abonnement en cours.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -732,44 +888,167 @@ const UserPage = () => {
                 }
                 const planSelectionne = plans.find((p) => p.name === abonnementSelectionne);
                 if (!planSelectionne) return;
-                
-                const prix = parseInt(planSelectionne.price.replace(/\s/g, ""));
-                
-                // Si le membre a déjà un abonnement actif, le renouveler
-                if (abonnementMembre) {
-                  renouvelerAbonnement(abonnementMembre.id, planSelectionne.name as any, prix);
+                const estRenouvellement = abonnementMembre?.type === planSelectionne.name;
+                const estChangement = abonnementMembre && !estRenouvellement;
+                if (estChangement) {
+                  const dateFinAb = abonnementMembre.dateFin ? new Date(abonnementMembre.dateFin) : null;
+                  const aujourdhui = new Date();
+                  aujourdhui.setHours(0, 0, 0, 0);
+                  if (dateFinAb) dateFinAb.setHours(0, 0, 0, 0);
+                  if (dateFinAb && dateFinAb > aujourdhui) {
+                    toast({
+                      variant: "destructive",
+                      title: "Changement de forfait",
+                      description: "Tu peux changer de forfait lorsque cet abonnement sera terminé (fin le " + formatDate(abonnementMembre.dateFin) + ").",
+                    });
+                    return;
+                  }
+                }
+                setPlanEnCoursPaiement({ name: planSelectionne.name, price: planSelectionne.price });
+                setPaiementCarte({ numeroCarte: "", dateExpiration: "", cvv: "", titulaire: "" });
+                setPaiementDialogOpen(true);
+              }}
+            >
+              <Send className="w-4 h-4 mr-2" />
+              Envoyer la demande
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Paiement par carte (montant + infos carte, vérification en base) */}
+      <Dialog
+        open={paiementDialogOpen}
+        onOpenChange={(open) => {
+          setPaiementDialogOpen(open);
+          if (!open) setPlanEnCoursPaiement(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Paiement par carte (CB, Visa, Mastercard)</DialogTitle>
+            <DialogDescription>
+              Saisissez les coordonnées de la carte. Le paiement est validé si la carte existe en base et que le solde est suffisant (simulation académique).
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
+            {methodesPaiementConfig.carte_bancaire.contraintes.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
+          <div className="space-y-4 pt-2">
+            <div className="flex justify-between items-center rounded-lg bg-muted/50 p-3">
+              <span className="text-muted-foreground font-medium">Montant</span>
+              <span className="font-display text-xl font-bold text-primary">
+                {planEnCoursPaiement?.price ?? "0"} DT
+              </span>
+            </div>
+            <div className="space-y-2">
+              <Label>Numéro de carte (13-19 chiffres)</Label>
+              <Input
+                placeholder="1234567890123456"
+                value={paiementCarte.numeroCarte}
+                onChange={(e) => setPaiementCarte((p) => ({ ...p, numeroCarte: e.target.value.replace(/\D/g, "").slice(0, 19) }))}
+                maxLength={19}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <Label>Expiration (MM/AA)</Label>
+                <Input
+                  placeholder="12/28"
+                  value={paiementCarte.dateExpiration}
+                  onChange={(e) => setPaiementCarte((p) => ({ ...p, dateExpiration: e.target.value }))}
+                  maxLength={5}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>CVV (3 ou 4 chiffres)</Label>
+                <Input
+                  placeholder="123"
+                  type="password"
+                  value={paiementCarte.cvv}
+                  onChange={(e) => setPaiementCarte((p) => ({ ...p, cvv: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
+                  maxLength={4}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Titulaire de la carte</Label>
+              <Input
+                placeholder={user ? `${user.prenom} ${user.nom}` : "Jean Dupont"}
+                value={paiementCarte.titulaire}
+                onChange={(e) => setPaiementCarte((p) => ({ ...p, titulaire: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPaiementDialogOpen(false)}>
+              Annuler
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!user || !planEnCoursPaiement) return;
+                const parsed = schemaCarteBancaire.safeParse(paiementCarte);
+                if (!parsed.success) {
                   toast({
-                    title: "Abonnement renouvelé",
-                    description: `Votre abonnement a été renouvelé avec le forfait "${planSelectionne.name}".`,
+                    variant: "destructive",
+                    title: "Données invalides",
+                    description: parsed.error.errors.map((e) => e.message).join(", "),
                   });
-                } else {
-                  // Sinon, créer une demande d'abonnement (Inscription avec typeAbonnementDemande)
-                  ajouterInscription({
-                    id: `inscription-${Date.now()}`,
+                  return;
+                }
+                const montantNum = parseFloat(planEnCoursPaiement.price.replace(/\s/g, ""));
+                try {
+                  await api.post("/api/paiements", {
+                    montant: montantNum,
+                    numero_carte: paiementCarte.numeroCarte,
+                    date_expiration: paiementCarte.dateExpiration,
+                    titulaire: paiementCarte.titulaire,
+                    cvv: paiementCarte.cvv,
+                  });
+                } catch (err: unknown) {
+                  const e = err as { data?: { message?: string }; message?: string };
+                  const msg = e?.data?.message ?? e?.message ?? "Paiement refusé. Carte invalide ou solde insuffisant.";
+                  toast({
+                    variant: "destructive",
+                    title: "Paiement refusé",
+                    description: msg,
+                  });
+                  return;
+                }
+                try {
+                  await api.post("/api/inscriptions", {
+                    user_id: user.id,
                     nom: user.nom,
                     prenom: user.prenom,
                     email: user.email,
                     telephone: user.telephone || "",
                     cin: user.cin || "",
-                    dateSoumission: new Date().toISOString().split("T")[0],
-                    statut: "en_attente_validation",
-                    certificatMedical: true, // Le membre a déjà un certificat valide
-                    assurance: true, // Le membre a déjà une assurance valide
-                    photo: true, // Le membre a déjà une photo
-                    typeAbonnementDemande: planSelectionne.name as any,
+                    certificat_medical: true,
+                    assurance: true,
+                    photo: true,
+                    type_abonnement_demande: planEnCoursPaiement.name,
+                    methode_paiement: "carte_bancaire",
                   });
-                  
                   toast({
-                    title: "Demande envoyée",
-                    description: `Votre demande pour le forfait "${planSelectionne.name}" a été envoyée à l'administrateur pour validation.`,
+                    title: "Paiement enregistré et demande envoyée",
+                    description: `Votre paiement et votre demande pour le forfait "${planEnCoursPaiement.name}" ont été enregistrés. L'administrateur validera sous peu.`,
+                  });
+                } catch {
+                  toast({
+                    variant: "destructive",
+                    title: "Erreur",
+                    description: "Paiement enregistré mais envoi de la demande a échoué. Contactez l'accueil.",
                   });
                 }
-                setAbonnementSelectionne("");
+                setPaiementDialogOpen(false);
                 setAbonnementDialogOpen(false);
+                setAbonnementSelectionne("");
+                setPlanEnCoursPaiement(null);
               }}
             >
-              <Send className="w-4 h-4 mr-2" />
-              Envoyer la demande
+              Payer et envoyer la demande
             </Button>
           </DialogFooter>
         </DialogContent>

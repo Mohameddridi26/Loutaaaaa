@@ -107,6 +107,96 @@ const createCoach = async (req, res) => {
   }
 };
 
+// Mettre à jour un coach (admin)
+const updateCoach = async (req, res) => {
+  try {
+    const { id: coachId } = req.params;
+    const { nom, prenom, email, password, tel, specialites, sallesAssignees } = req.body;
+
+    const [coaches] = await pool.execute(
+      'SELECT user_id FROM coaches WHERE id = ?',
+      [coachId]
+    );
+    if (coaches.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Coach non trouvé'
+      });
+    }
+    const userId = coaches[0].user_id;
+
+    // Si l'email change, vérifier qu'il n'est pas déjà utilisé par un autre user
+    if (email) {
+      const [existing] = await pool.execute(
+        'SELECT id FROM users WHERE email = ? AND id != ?',
+        [email, userId]
+      );
+      if (existing.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cet email est déjà utilisé'
+        });
+      }
+    }
+
+    // Mettre à jour l'utilisateur (nom, prenom, email)
+    await pool.execute(
+      `UPDATE users SET nom = ?, prenom = ?, email = ? WHERE id = ?`,
+      [nom, prenom, email, userId]
+    );
+
+    // Optionnel : mettre à jour le mot de passe si fourni
+    if (password && password.trim() !== '') {
+      const hashedPassword = await bcrypt.hash(password.trim(), 10);
+      await pool.execute(
+        'UPDATE users SET password = ? WHERE id = ?',
+        [hashedPassword, userId]
+      );
+    }
+
+    // Mettre à jour le téléphone du coach
+    await pool.execute(
+      'UPDATE coaches SET tel = ? WHERE id = ?',
+      [tel || null, coachId]
+    );
+
+    // Mettre à jour les spécialités (supprimer puis réinsérer, max 2)
+    await pool.execute('DELETE FROM coach_specialites WHERE coach_id = ?', [coachId]);
+    if (specialites && specialites.length > 0) {
+      const specialitesToAdd = specialites.slice(0, 2);
+      for (const specialite of specialitesToAdd) {
+        await pool.execute(
+          `INSERT INTO coach_specialites (coach_id, specialite) VALUES (?, ?)`,
+          [coachId, specialite]
+        );
+      }
+    }
+
+    // Mettre à jour les salles (supprimer puis réinsérer)
+    await pool.execute('DELETE FROM coach_salles WHERE coach_id = ?', [coachId]);
+    if (sallesAssignees && sallesAssignees.length > 0) {
+      for (const salle of sallesAssignees) {
+        await pool.execute(
+          `INSERT INTO coach_salles (coach_id, salle) VALUES (?, ?)`,
+          [coachId, salle]
+        );
+      }
+    }
+
+    res.json({
+      success: true,
+      message: 'Coach mis à jour avec succès'
+    });
+  } catch (error) {
+    console.error('Erreur updateCoach:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
 // Obtenir les disponibilités d'un coach
 const getDisponibilites = async (req, res) => {
   try {
@@ -136,5 +226,6 @@ const getDisponibilites = async (req, res) => {
 module.exports = {
   getAllCoaches,
   createCoach,
+  updateCoach,
   getDisponibilites
 };

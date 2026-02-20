@@ -1,5 +1,5 @@
 const pool = require('../config/database');
-const { generateId, formatDate } = require('../utils/helpers');
+const { generateId, formatDate, calculateEndDate } = require('../utils/helpers');
 
 // Obtenir toutes les inscriptions (admin)
 const getAllInscriptions = async (req, res) => {
@@ -39,6 +39,7 @@ const getAllInscriptions = async (req, res) => {
 const createInscription = async (req, res) => {
   try {
     const {
+      user_id,
       nom, prenom, email, telephone, cin,
       certificat_medical, assurance, photo,
       type_abonnement_demande, methode_paiement,
@@ -60,23 +61,44 @@ const createInscription = async (req, res) => {
       statut = 'en_attente_pieces';
     }
 
-    // Insérer l'inscription
-    await pool.execute(
-      `INSERT INTO inscriptions (
-        id, nom, prenom, email, telephone, cin,
-        date_soumission, statut,
-        certificat_medical, assurance, photo,
-        type_abonnement_demande, methode_paiement,
-        photo_path, certificat_medical_path, assurance_path
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id, nom, prenom, email, telephone, cin,
-        dateSoumission, statut,
-        certificat_medical || false, assurance || false, photo || false,
-        type_abonnement_demande, methode_paiement,
-        photo_path, certificat_medical_path, assurance_path
-      ]
-    );
+    const pathPhoto = photo_path ?? null;
+    const pathCertificat = certificat_medical_path ?? null;
+    const pathAssurance = assurance_path ?? null;
+
+    const baseValues = [
+      id, user_id || null, nom || '', prenom || '', email || '', telephone || '', cin || '',
+      dateSoumission, statut,
+      certificat_medical ? 1 : 0, assurance ? 1 : 0, photo ? 1 : 0,
+      type_abonnement_demande || null, methode_paiement || null,
+    ];
+
+    try {
+      await pool.execute(
+        `INSERT INTO inscriptions (
+          id, user_id, nom, prenom, email, telephone, cin,
+          date_soumission, statut,
+          certificat_medical, assurance, photo,
+          type_abonnement_demande, methode_paiement,
+          photo_path, certificat_medical_path, assurance_path
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [...baseValues, pathPhoto, pathCertificat, pathAssurance]
+      );
+    } catch (insertErr) {
+      const msg = (insertErr.message || '').toLowerCase();
+      if (msg.includes('unknown column')) {
+        await pool.execute(
+          `INSERT INTO inscriptions (
+            id, user_id, nom, prenom, email, telephone, cin,
+            date_soumission, statut,
+            certificat_medical, assurance, photo,
+            type_abonnement_demande, methode_paiement
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          baseValues
+        );
+      } else {
+        throw insertErr;
+      }
+    }
 
     // Insérer les pièces manquantes
     if (piecesManquantes.length > 0) {
@@ -97,7 +119,8 @@ const createInscription = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Erreur serveur',
-      error: error.message
+      error: error.message,
+      code: error.code
     });
   }
 };
@@ -144,6 +167,38 @@ const validateInscription = async (req, res) => {
       'DELETE FROM inscription_pieces_manquantes WHERE inscription_id = ?',
       [id]
     );
+
+    // Si demande d'abonnement d'un membre existant (user_id + type_abonnement_demande) : renouveler l'existant ou créer
+    if (inscription.user_id && inscription.type_abonnement_demande) {
+      const typeDemande = inscription.type_abonnement_demande;
+      const tarifIdMap = { Mensuel: 'mensuel', Trimestriel: 'trimestriel', Annuel: 'annuel' };
+      const tarif_id = tarifIdMap[typeDemande] || 'mensuel';
+      const [tarifs] = await pool.execute('SELECT id, price FROM tarifs WHERE id = ?', [tarif_id]);
+      const prix = tarifs[0] ? Number(tarifs[0].price) : 160;
+
+      const [abonnementsExistants] = await pool.execute(
+        "SELECT id, date_fin FROM abonnements WHERE user_id = ? AND statut = 'actif' ORDER BY date_fin DESC LIMIT 1",
+        [inscription.user_id]
+      );
+
+      if (abonnementsExistants.length > 0) {
+        const abo = abonnementsExistants[0];
+        const nouvelleDateFin = calculateEndDate(abo.date_fin, typeDemande);
+        await pool.execute(
+          `UPDATE abonnements SET tarif_id = ?, type = ?, prix = ?, date_fin = ?, statut = 'actif' WHERE id = ?`,
+          [tarif_id, typeDemande, prix, nouvelleDateFin, abo.id]
+        );
+      } else {
+        const date_debut = formatDate(new Date());
+        const date_fin = calculateEndDate(date_debut, typeDemande);
+        const abId = generateId('ab');
+        await pool.execute(
+          `INSERT INTO abonnements (id, user_id, tarif_id, type, prix, date_debut, date_fin, statut)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'actif')`,
+          [abId, inscription.user_id, tarif_id, typeDemande, prix, date_debut, date_fin]
+        );
+      }
+    }
 
     res.json({
       success: true,

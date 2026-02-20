@@ -97,7 +97,7 @@ const TarifsPage = () => {
     }));
   };
 
-  const sauvegarderPlan = () => {
+  const sauvegarderPlan = async () => {
     if (!nouveauPlan.name || !nouveauPlan.price || !nouveauPlan.period) {
       toast({
         variant: "destructive",
@@ -107,38 +107,54 @@ const TarifsPage = () => {
       return;
     }
 
-    if (planEnEdition) {
-      modifierPlan(planEnEdition.id, nouveauPlan);
+    try {
+      if (planEnEdition) {
+        await modifierPlan(planEnEdition.id, nouveauPlan);
+        toast({
+          title: "Plan modifié",
+          description: `Le plan ${nouveauPlan.name} a été modifié avec succès.`,
+        });
+      } else {
+        await ajouterPlan({
+          id: nouveauPlan.name.toLowerCase().replace(/\s+/g, "_"),
+          name: nouveauPlan.name,
+          price: nouveauPlan.price,
+          period: nouveauPlan.period,
+          description: nouveauPlan.description || "",
+          features: nouveauPlan.features || [],
+          popular: nouveauPlan.popular || false,
+          actif: nouveauPlan.actif ?? true,
+        });
+        toast({
+          title: "Plan ajouté",
+          description: `Le plan ${nouveauPlan.name} a été ajouté avec succès.`,
+        });
+      }
+      fermerDialog();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de l'enregistrement.";
       toast({
-        title: "Plan modifié",
-        description: `Le plan ${nouveauPlan.name} a été modifié avec succès.`,
-      });
-    } else {
-      const id = nouveauPlan.name.toLowerCase().replace(/\s+/g, "-");
-      ajouterPlan({
-        id,
-        name: nouveauPlan.name,
-        price: nouveauPlan.price,
-        period: nouveauPlan.period,
-        description: nouveauPlan.description || "",
-        features: nouveauPlan.features || [],
-        popular: nouveauPlan.popular || false,
-        actif: nouveauPlan.actif ?? true,
-      });
-      toast({
-        title: "Plan ajouté",
-        description: `Le plan ${nouveauPlan.name} a été ajouté avec succès.`,
+        variant: "destructive",
+        title: "Erreur",
+        description: msg,
       });
     }
-    fermerDialog();
   };
 
-  const handleSupprimer = (plan: PlanTarif) => {
-    if (confirm(`Êtes-vous sûr de vouloir supprimer le plan "${plan.name}" ?`)) {
-      supprimerPlan(plan.id);
+  const handleSupprimer = async (plan: PlanTarif) => {
+    if (!confirm(`Êtes-vous sûr de vouloir supprimer le plan "${plan.name}" ?`)) return;
+    try {
+      await supprimerPlan(plan.id);
       toast({
         title: "Plan supprimé",
         description: `Le plan ${plan.name} a été supprimé.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de la suppression.";
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: msg,
       });
     }
   };

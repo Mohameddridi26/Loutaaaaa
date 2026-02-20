@@ -1,73 +1,161 @@
-import { createContext, useContext, useState, ReactNode } from "react";
-import type { Abonnement } from "@/lib/abonnements";
-import { abonnementsMock } from "@/lib/abonnements";
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import type { Abonnement, StatutAbonnement, TypeAbonnement } from "@/lib/abonnements";
+import { api } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface AbonnementsContextType {
   abonnements: Abonnement[];
   setAbonnements: React.Dispatch<React.SetStateAction<Abonnement[]>>;
-  ajouterAbonnement: (abonnement: Abonnement) => void;
-  modifierAbonnement: (id: string, abonnement: Partial<Abonnement>) => void;
-  supprimerAbonnement: (id: string) => void;
+  loading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+  ajouterAbonnement: (abonnement: Abonnement) => Promise<void>;
+  modifierAbonnement: (id: string, abonnement: Partial<Abonnement>) => Promise<void>;
+  supprimerAbonnement: (id: string) => Promise<void>;
   getAbonnementMembre: (membreId: string) => Abonnement | undefined;
-  renouvelerAbonnement: (abonnementId: string, nouveauType: Abonnement["type"], nouveauPrix: number) => void;
+  renouvelerAbonnement: (abonnementId: string, nouveauType: TypeAbonnement, nouveauPrix: number) => Promise<void>;
 }
 
 const AbonnementsContext = createContext<AbonnementsContextType | undefined>(undefined);
 
+const tarifIdToType: Record<string, TypeAbonnement> = {
+  mensuel: "Mensuel",
+  trimestriel: "Trimestriel",
+  annuel: "Annuel",
+};
+
+const typeToTarifId: Record<TypeAbonnement, string> = {
+  Mensuel: "mensuel",
+  Trimestriel: "trimestriel",
+  Annuel: "annuel",
+};
+
+function mapApiToAbonnement(a: Record<string, unknown>): Abonnement {
+  const dateDebut = a.date_debut;
+  const dateFin = a.date_fin;
+  const tarifId = String(a.tarif_id ?? "");
+  const type = tarifIdToType[tarifId.toLowerCase()] ?? "Mensuel";
+  const prix = Number(a.tarif_price ?? a.prix ?? 0) || (type === "Mensuel" ? 160 : type === "Trimestriel" ? 420 : 1460);
+  return {
+    id: String(a.id ?? ""),
+    membreId: String(a.user_id ?? ""),
+    membreNom: String(a.membre_nom ?? ""),
+    membreEmail: String(a.membre_email ?? ""),
+    membreTel: String(a.membre_tel ?? ""),
+    type,
+    prix,
+    dateDebut: typeof dateDebut === "string" ? dateDebut.slice(0, 10) : "",
+    dateFin: typeof dateFin === "string" ? dateFin.slice(0, 10) : "",
+    statut: (a.statut as StatutAbonnement) ?? "actif",
+    renouvellementAuto: false,
+  };
+}
+
 export const AbonnementsProvider = ({ children }: { children: ReactNode }) => {
-  const [abonnements, setAbonnements] = useState<Abonnement[]>(abonnementsMock);
+  const { user } = useAuth();
+  const [abonnements, setAbonnements] = useState<Abonnement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const ajouterAbonnement = (abonnement: Abonnement) => {
-    setAbonnements((prev) => [...prev, abonnement]);
-  };
-
-  const modifierAbonnement = (id: string, abonnement: Partial<Abonnement>) => {
-    setAbonnements((prev) => prev.map((a) => (a.id === id ? { ...a, ...abonnement } : a)));
-  };
-
-  const supprimerAbonnement = (id: string) => {
-    setAbonnements((prev) => prev.filter((a) => a.id !== id));
-  };
-
-  const getAbonnementMembre = (membreId: string) => {
-    return abonnements.find((a) => a.membreId === membreId && a.statut === "actif");
-  };
-
-  const renouvelerAbonnement = (abonnementId: string, nouveauType: Abonnement["type"], nouveauPrix: number) => {
-    const abonnement = abonnements.find((a) => a.id === abonnementId);
-    if (!abonnement) return;
-
-    const aujourdhui = new Date().toISOString().split("T")[0];
-    let nouvelleDateFin: string;
-    
-    if (nouveauType === "Mensuel") {
-      const d = new Date(aujourdhui);
-      d.setMonth(d.getMonth() + 1);
-      nouvelleDateFin = d.toISOString().split("T")[0];
-    } else if (nouveauType === "Trimestriel") {
-      const d = new Date(aujourdhui);
-      d.setMonth(d.getMonth() + 3);
-      nouvelleDateFin = d.toISOString().split("T")[0];
-    } else {
-      const d = new Date(aujourdhui);
-      d.setMonth(d.getMonth() + 12);
-      nouvelleDateFin = d.toISOString().split("T")[0];
+  const refetch = useCallback(async () => {
+    if (user?.role !== "admin") {
+      setLoading(false);
+      return;
     }
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.get<{ abonnements: unknown[] }>("/api/abonnements");
+      if (data.success && Array.isArray(data.abonnements)) {
+        setAbonnements(data.abonnements.map((a: Record<string, unknown>) => mapApiToAbonnement(a)));
+      }
+    } catch (err) {
+      setAbonnements([]);
+      setError(err instanceof Error ? err.message : "Erreur chargement abonnements");
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.role]);
 
-    modifierAbonnement(abonnementId, {
-      type: nouveauType,
-      prix: nouveauPrix,
-      dateDebut: aujourdhui,
-      dateFin: nouvelleDateFin,
-      statut: "actif",
-    });
-  };
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  const ajouterAbonnement = useCallback(
+    async (abonnement: Abonnement) => {
+      try {
+        const tarif_id = typeToTarifId[abonnement.type] ?? "mensuel";
+        await api.post("/api/abonnements", {
+          user_id: abonnement.membreId,
+          tarif_id,
+          type: abonnement.type,
+          prix: abonnement.prix,
+          date_debut: abonnement.dateDebut,
+        });
+        await refetch();
+      } catch (err) {
+        throw err;
+      }
+    },
+    [refetch]
+  );
+
+  const modifierAbonnement = useCallback(
+    async (id: string, abonnement: Partial<Abonnement>) => {
+      try {
+        if (abonnement.statut != null) {
+          await api.put(`/api/abonnements/${id}`, { statut: abonnement.statut });
+        }
+        await refetch();
+      } catch (err) {
+        throw err;
+      }
+    },
+    [refetch]
+  );
+
+  const supprimerAbonnement = useCallback(
+    async (id: string) => {
+      try {
+        await api.put(`/api/abonnements/${id}`, { statut: "suspendu" });
+        await refetch();
+      } catch (err) {
+        throw err;
+      }
+    },
+    [refetch]
+  );
+
+  const getAbonnementMembre = useCallback(
+    (membreId: string) => {
+      return abonnements.find((a) => a.membreId === membreId && a.statut === "actif");
+    },
+    [abonnements]
+  );
+
+  const renouvelerAbonnement = useCallback(
+    async (abonnementId: string, nouveauType: TypeAbonnement, nouveauPrix: number) => {
+      try {
+        await api.put(`/api/abonnements/${abonnementId}/renew`, {
+          nouveau_type: nouveauType,
+          nouveau_prix: nouveauPrix,
+        });
+        await refetch();
+      } catch (err) {
+        throw err;
+      }
+    },
+    [refetch]
+  );
 
   return (
     <AbonnementsContext.Provider
       value={{
         abonnements,
         setAbonnements,
+        loading,
+        error,
+        refetch,
         ajouterAbonnement,
         modifierAbonnement,
         supprimerAbonnement,

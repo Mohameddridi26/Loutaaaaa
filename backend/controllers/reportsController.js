@@ -1,10 +1,11 @@
 const pool = require('../config/database');
 const { generateId, formatDate } = require('../utils/helpers');
 
-// Obtenir tous les reports
+// Obtenir les reports : admin = tous, membre/coach = uniquement les siens
 const getAllReports = async (req, res) => {
   try {
     const { statut } = req.query;
+    const isAdmin = req.user.role === 'admin';
 
     let query = `
       SELECT r.*,
@@ -15,6 +16,11 @@ const getAllReports = async (req, res) => {
       WHERE 1=1
     `;
     const params = [];
+
+    if (!isAdmin) {
+      query += ' AND r.auteur_id = ?';
+      params.push(req.user.id);
+    }
 
     if (statut) {
       query += ' AND r.statut = ?';
@@ -96,8 +102,46 @@ const respondToReport = async (req, res) => {
   }
 };
 
+// Supprimer un report : admin = n'importe lequel, membre/coach = uniquement les siens
+const deleteReport = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isAdmin = req.user.role === 'admin';
+
+    let result;
+    if (isAdmin) {
+      [result] = await pool.execute('DELETE FROM reports WHERE id = ?', [id]);
+    } else {
+      [result] = await pool.execute(
+        'DELETE FROM reports WHERE id = ? AND auteur_id = ?',
+        [id, req.user.id]
+      );
+    }
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Signalement introuvable ou non autorisé'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Signalement supprimé'
+    });
+  } catch (error) {
+    console.error('Erreur deleteReport:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
 module.exports = {
   getAllReports,
   createReport,
-  respondToReport
+  respondToReport,
+  deleteReport
 };

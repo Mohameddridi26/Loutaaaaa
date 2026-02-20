@@ -32,6 +32,12 @@ const getAllAbonnements = async (req, res) => {
 const getAbonnementByUserId = async (req, res) => {
   try {
     const { userId } = req.params;
+    if (req.user.role === 'membre' && req.user.id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Vous ne pouvez consulter que votre propre abonnement.',
+      });
+    }
 
     const [abonnements] = await pool.execute(
       `SELECT a.*, t.name as tarif_name, t.price as tarif_price
@@ -69,6 +75,16 @@ const createAbonnement = async (req, res) => {
   try {
     const { user_id, tarif_id, type, prix, date_debut } = req.body;
 
+    // Un membre ne peut créer qu'un abonnement pour lui-même
+    if (req.user.role === 'membre') {
+      if (user_id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          message: 'Vous ne pouvez créer un abonnement que pour votre propre compte.'
+        });
+      }
+    }
+
     const id = generateId('ab');
     const dateDebut = date_debut || formatDate(new Date());
     const dateFin = calculateEndDate(dateDebut, type);
@@ -87,6 +103,45 @@ const createAbonnement = async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur createAbonnement:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
+// Mettre à jour un abonnement (statut, etc.)
+const updateAbonnement = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { statut } = req.body;
+
+    const [abonnements] = await pool.execute(
+      'SELECT * FROM abonnements WHERE id = ?',
+      [id]
+    );
+
+    if (abonnements.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Abonnement non trouvé'
+      });
+    }
+
+    if (statut) {
+      await pool.execute(
+        'UPDATE abonnements SET statut = ? WHERE id = ?',
+        [statut, id]
+      );
+    }
+
+    res.json({
+      success: true,
+      message: 'Abonnement mis à jour'
+    });
+  } catch (error) {
+    console.error('Erreur updateAbonnement:', error);
     res.status(500).json({
       success: false,
       message: 'Erreur serveur',
@@ -141,5 +196,6 @@ module.exports = {
   getAllAbonnements,
   getAbonnementByUserId,
   createAbonnement,
+  updateAbonnement,
   renewAbonnement
 };

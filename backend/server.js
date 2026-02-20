@@ -2,8 +2,11 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
+const { runMigrations } = require('./runMigrations');
 
 const app = express();
+
+runMigrations().catch(() => {});
 
 // Middleware
 app.use(cors());
@@ -24,6 +27,8 @@ const coachesRoutes = require('./routes/coaches');
 const reportsRoutes = require('./routes/reports');
 const tarifsRoutes = require('./routes/tarifs');
 const uploadRoutes = require('./routes/upload');
+const demandesInscriptionRoutes = require('./routes/demandesInscription');
+const paiementsRoutes = require('./routes/paiements');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -35,6 +40,8 @@ app.use('/api/coaches', coachesRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/tarifs', tarifsRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/demandes-inscription', demandesInscriptionRoutes);
+app.use('/api/paiements', paiementsRoutes);
 
 // Route de test
 app.get('/', (req, res) => {

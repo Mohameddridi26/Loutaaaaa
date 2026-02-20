@@ -1,6 +1,6 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
-const { getAllTarifs, createTarif, updateTarif } = require('../controllers/tarifsController');
+const { getAllTarifs, createTarif, updateTarif, deleteTarif } = require('../controllers/tarifsController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
 // Obtenir tous les tarifs (public)
@@ -15,5 +15,7 @@ router.post('/', createTarif);
 
 // Mettre Ã  jour un tarif
 router.put('/:id', updateTarif);
+
+router.delete('/:id', deleteTarif);
 
 module.exports = router;

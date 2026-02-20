@@ -1,51 +1,82 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, Dumbbell, LogIn, LogOut, User } from "lucide-react";
+import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNotifications } from "@/contexts/NotificationsContext";
 import SettingsMenu from "@/components/SettingsMenu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+const memberTabLinks = [
+  { name: "Mon profil", short: "Profil", href: "/espace-membre/profil", icon: User },
+  { name: "Mon abonnement", short: "Abonnement", href: "/espace-membre/abonnement", icon: CreditCard },
+  { name: "Mes réservations", short: "Réservations", href: "/espace-membre/reservations", icon: Calendar },
+  { name: "Mes documents", short: "Documents", href: "/espace-membre/documents", icon: FileText },
+  { name: "Signalements", short: "Signaux", href: "/espace-membre/signalements", icon: AlertTriangle },
+];
+
+const coachTabLinks = [
+  { name: "Profil", short: "Profil", href: "/espace-coach/profil", icon: User },
+  { name: "Séances", short: "Séances", href: "/espace-coach/seances", icon: Calendar },
+  { name: "Signalements", short: "Signaux", href: "/espace-coach/signalements", icon: AlertTriangle },
+];
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const location = useLocation();
-  const { user, isAdmin, isMembre, isCoach, logout } = useAuth();
+  const { user, isAdmin, isMembre, isMembreActif, isCoach, logout } = useAuth();
+  const { notifications, totalCount, markAsConsulted } = useNotifications();
 
+  const isEspaceMembre = location.pathname.startsWith("/espace-membre");
+  const isEspaceCoach = location.pathname.startsWith("/espace-coach");
+
+  // Dans l'espace membre : nav = onglets membre uniquement. Dans l'espace coach : nav = onglets coach uniquement.
   const publicLinks = [
+    { name: "Services", href: "/services" },
+    { name: "Planning", href: "/planning" },
+  ];
+  const publicLinksWithAccueilTarifs = [
     { name: "Accueil", href: "/" },
+    { name: "À propos", href: "/#a-propos" },
     { name: "Services", href: "/services" },
     { name: "Tarifs", href: "/tarifs" },
   ];
 
-  // Cacher Planning et Tarifs pour les coaches
   const planningLink = user && !isCoach ? { name: "Planning", href: "/planning" } : null;
-
-  // Liens spécifiques pour l'admin (sans lien Dashboard dédié, le tableau de bord est dans /admin)
   const adminLinks = isAdmin ? [{ name: "Admin", href: "/admin" }, { name: "Abonnements", href: "/abonnements" }] : [];
-  const memberLinks = isMembre ? [{ name: "Espace Membre", href: "/espace-membre" }] : [];
-  const coachLinks = isCoach ? [{ name: "Espace Coach", href: "/espace-coach" }] : [];
+  const memberLinks = isMembreActif && !isEspaceMembre ? [{ name: "Espace Membre", href: "/espace-membre" }] : [];
+  const coachLinks = isCoach && !isEspaceCoach ? [{ name: "Espace Coach", href: "/espace-coach" }] : [];
 
-  // Exclure certains liens publics selon le rôle / la page
-  const filteredPublicLinks = publicLinks.filter((link) => {
-    // Cacher "Accueil" dans la navbar quand on est admin (interface admin dédiée)
-    if (isAdmin && link.href === "/") {
-      return false;
-    }
-    // Cacher "Tarifs" pour les coaches
-    if (isCoach && link.href === "/tarifs") {
-      return false;
-    }
+  const filteredPublicLinks = (isEspaceMembre ? publicLinks : publicLinksWithAccueilTarifs).filter((link) => {
+    if (isAdmin && link.href === "/") return false;
+    if (isCoach && link.href === "/tarifs") return false;
     return true;
   });
 
-  const navLinks = [
-    ...filteredPublicLinks,
-    ...(planningLink ? [planningLink] : []),
-    ...adminLinks,
-    ...memberLinks,
-    ...coachLinks,
-  ];
+  // En espace membre : onglets membre. En espace coach : onglets coach uniquement. Sinon : liens classiques.
+  const navLinks = isEspaceMembre && isMembreActif
+    ? memberTabLinks
+    : isEspaceCoach && isCoach
+      ? coachTabLinks
+      : [
+          ...filteredPublicLinks,
+          ...(planningLink && !isEspaceMembre && !isEspaceCoach ? [planningLink] : []),
+          ...adminLinks,
+          ...memberLinks,
+          ...coachLinks,
+        ];
 
-  const isActive = (href: string) => location.pathname === href;
+  const isActive = (href: string) => {
+    if (href.startsWith("/espace-membre/")) return location.pathname === href || (href === "/espace-membre/profil" && location.pathname === "/espace-membre");
+    if (href.startsWith("/espace-coach")) return location.pathname === href || (href === "/espace-coach/profil" && location.pathname === "/espace-coach");
+    if (href === "/#a-propos") return location.pathname === "/" && location.hash === "#a-propos";
+    return location.pathname === href;
+  };
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border">
@@ -60,25 +91,71 @@ const Navbar = () => {
             </span>
           </Link>
 
-          <div className="hidden md:flex items-center gap-8">
-            {navLinks.map((link) => (
-              <Link
-                key={link.name}
-                to={link.href}
-                className={`text-sm uppercase tracking-wider font-medium transition-colors duration-200 ${
-                  isActive(link.href)
-                    ? "text-primary"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {link.name}
-              </Link>
-            ))}
+          <div className="hidden md:flex items-center gap-4">
+            {navLinks.map((link) => {
+              const Icon = "icon" in link ? link.icon : null;
+              const label = "short" in link ? link.short : link.name;
+              const isAPropos = link.href === "/#a-propos";
+              return (
+                <Link
+                  key={link.name}
+                  to={link.href}
+                  title={"name" in link ? link.name : undefined}
+                  onClick={
+                    isAPropos && location.pathname === "/"
+                      ? (e) => {
+                          e.preventDefault();
+                          setIsOpen(false);
+                          const el = document.getElementById("a-propos");
+                          el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          window.history.pushState(null, "", "/#a-propos");
+                        }
+                      : isAPropos
+                        ? () => setIsOpen(false)
+                        : undefined
+                  }
+                  className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors duration-200 md:gap-2 md:text-base ${
+                    isActive(link.href)
+                      ? "text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {Icon && <Icon className="w-4 h-4 shrink-0" />}
+                  {label}
+                </Link>
+              );
+            })}
           </div>
 
           <div className="hidden md:flex items-center gap-3">
             {user ? (
               <>
+                {totalCount > 0 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="relative">
+                        <Bell className="w-5 h-5" />
+                        <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-primary text-[10px] font-bold text-primary-foreground flex items-center justify-center">
+                          {totalCount > 9 ? "9+" : totalCount}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-72">
+                      {notifications.map((n) => (
+                        <DropdownMenuItem key={n.id} asChild>
+                          <Link
+                            to={n.href ?? "#"}
+                            className="flex flex-col items-start gap-0.5 py-2 cursor-pointer"
+                            onClick={() => markAsConsulted(n.id, n.rawCount)}
+                          >
+                            <span className="font-medium">{n.label}</span>
+                            <span className="text-xs text-muted-foreground">{n.count} à consulter</span>
+                          </Link>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
                 <span className="text-sm text-muted-foreground flex items-center gap-1">
                   <User className="w-4 h-4" />
                   {user.prenom} ({user.role})
@@ -116,20 +193,24 @@ const Navbar = () => {
       {isOpen && (
         <div className="md:hidden bg-card border-t border-border animate-fade-in">
           <div className="container mx-auto px-4 py-6 space-y-4">
-            {navLinks.map((link) => (
-              <Link
-                key={link.name}
-                to={link.href}
-                className={`block py-2 text-lg font-medium transition-colors ${
-                  isActive(link.href)
-                    ? "text-primary"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                onClick={() => setIsOpen(false)}
-              >
-                {link.name}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const Icon = "icon" in link ? link.icon : null;
+              return (
+                <Link
+                  key={link.name}
+                  to={link.href}
+                  className={`flex items-center gap-2 py-2 text-lg font-medium transition-colors ${
+                    isActive(link.href)
+                      ? "text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  onClick={() => setIsOpen(false)}
+                >
+                  {Icon && <Icon className="w-4 h-4 shrink-0" />}
+                  {link.name}
+                </Link>
+              );
+            })}
             {user ? (
               <div className="pt-4 border-t border-border space-y-2">
                 <p className="text-sm text-muted-foreground">{user.prenom} {user.nom} ({user.role})</p>

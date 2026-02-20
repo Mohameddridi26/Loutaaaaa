@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect, useCallback } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   FileCheck,
   Calendar,
@@ -54,18 +54,18 @@ import {
 } from "@/components/ui/table";
 import Dashboard from "@/components/Dashboard";
 import { type Inscription, type StatutInscription } from "@/lib/inscriptions";
-import { abonnementsMock } from "@/lib/abonnements";
 import {
   type Seance,
-  coachsDisponibles,
   sallesDisponibles,
   validerSeance,
   type ConflitCoach,
 } from "@/lib/seances";
+import { api } from "@/lib/api";
 import { useSeances } from "@/contexts/SeancesContext";
 import { useReservations } from "@/contexts/ReservationsContext";
 import { useInscriptions } from "@/contexts/InscriptionsContext";
 import { useReports } from "@/contexts/ReportsContext";
+import { useNotifications } from "@/contexts/NotificationsContext";
 import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { coursData, type SportId } from "@/lib/cours";
 import { domainesSpecialite, type Disponibilite } from "@/lib/coach";
@@ -91,6 +91,7 @@ const statutConfig: Record<StatutInscription, { label: string; className: string
 
 interface Coach {
   id: string;
+  user_id?: string; // pour DELETE /api/users/:id
   nom: string;
   prenom: string;
   email: string;
@@ -110,60 +111,19 @@ const mappingActiviteSpecialite: Record<SportId, string> = {
   pilates: "Pilates",
 };
 
-// Convertir les coachs disponibles initiaux en objets Coach
-// Pour l'instant, on utilise des disponibilités mock par défaut
-// Dans une vraie application, ces disponibilités seraient récupérées depuis la base de données
-const initialCoachs: Coach[] = coachsDisponibles.map((nom, index) => ({
-  id: `coach-${index + 1}`,
-  nom: nom.split(" ")[0] || nom,
-  prenom: nom.split(" ")[1] || "",
-  email: `${nom.toLowerCase().replace(/\s/g, ".")}@fitzone.com`,
-  mdp: "",
-  specialites: ["Fitness général"], // Par défaut une seule spécialité
-  tel: "",
-  disponibilites: [
-    { id: `d-${index}-1`, jourSemaine: 1, heureDebut: "08:00", heureFin: "12:00" }, // Lundi matin
-    { id: `d-${index}-2`, jourSemaine: 1, heureDebut: "14:00", heureFin: "18:00" }, // Lundi après-midi
-    { id: `d-${index}-3`, jourSemaine: 3, heureDebut: "08:00", heureFin: "12:00" }, // Mercredi matin
-    { id: `d-${index}-4`, jourSemaine: 3, heureDebut: "14:00", heureFin: "18:00" }, // Mercredi après-midi
-    { id: `d-${index}-5`, jourSemaine: 5, heureDebut: "08:00", heureFin: "12:00" }, // Vendredi matin
-  ],
-}));
-
-// Ajouter le coach connecté (coach@fitzone.com) s'il n'existe pas déjà
-const coachConnecte: Coach = {
-  id: "coach-1",
-  nom: "P.",
-  prenom: "Jean",
-  email: "coach@fitzone.com",
-  mdp: "",
-  specialites: ["Musculation", "Boxe"], // Exemple avec 2 spécialités
-  tel: "",
-  disponibilites: [
-    { id: "d-coach-1", jourSemaine: 1, heureDebut: "08:00", heureFin: "12:00" },
-    { id: "d-coach-2", jourSemaine: 1, heureDebut: "14:00", heureFin: "18:00" },
-    { id: "d-coach-3", jourSemaine: 3, heureDebut: "08:00", heureFin: "12:00" },
-    { id: "d-coach-4", jourSemaine: 3, heureDebut: "14:00", heureFin: "18:00" },
-    { id: "d-coach-5", jourSemaine: 5, heureDebut: "08:00", heureFin: "12:00" },
-  ],
-};
-
-// Vérifier si le coach connecté existe déjà, sinon l'ajouter
-if (!initialCoachs.find((c) => c.email === "coach@fitzone.com")) {
-  initialCoachs.unshift(coachConnecte);
-}
-
 const AdminPage = () => {
+  const location = useLocation();
   const { toast } = useToast();
-  const { inscriptions, setInscriptions } = useInscriptions();
-  const { reservations } = useReservations();
-  const { reports, modifierReport, getReportsEnAttente } = useReports();
-  const { ajouterAbonnement } = useAbonnements();
+  const { inscriptions, setInscriptions, refetch: refetchInscriptions } = useInscriptions();
+  const { reservations, refetch: refetchReservations } = useReservations();
+  const { reports, repondreReport, supprimerReportApi, modifierReport, getReportsEnAttente } = useReports();
+  const { markAsConsulted } = useNotifications();
+  const { abonnements, ajouterAbonnement, refetch: refetchAbonnements } = useAbonnements();
   const { plans } = useTarifs();
   const [reportEnCours, setReportEnCours] = useState<string | null>(null);
   const [reponseReport, setReponseReport] = useState("");
   const [statutReport, setStatutReport] = useState<StatutReport>("en_attente");
-  const { seances, setSeances } = useSeances();
+  const { seances, setSeances, refetch: refetchSeances } = useSeances();
   const [seanceDialogOpen, setSeanceDialogOpen] = useState(false);
   const [seanceEnEdition, setSeanceEnEdition] = useState<Seance | null>(null);
   const [nouvelleSeance, setNouvelleSeance] = useState<Omit<Seance, "id">>({
@@ -177,7 +137,87 @@ const AdminPage = () => {
     inscrits: 0,
   });
   const [conflitDetecte, setConflitDetecte] = useState<ConflitCoach | null>(null);
-  const [coachs, setCoachs] = useState<Coach[]>(initialCoachs);
+  const [coachs, setCoachs] = useState<Coach[]>([]);
+  const [coachsLoading, setCoachsLoading] = useState(true);
+  const [adminTab, setAdminTab] = useState("validations");
+
+  // Synchroniser l'onglet avec le hash (#signalements, #validations, #planning)
+  useEffect(() => {
+    const hash = location.hash.slice(1);
+    if (hash === "signalements" || hash === "validations" || hash === "planning") {
+      setAdminTab(hash);
+      if (hash === "signalements") {
+        const n = getReportsEnAttente().length;
+        if (n > 0) markAsConsulted("signalements", n);
+      } else if (hash === "validations") {
+        const n = inscriptions.filter(
+          (i) => i.statut !== "valide" && i.statut !== "rejete"
+        ).length;
+        if (n > 0) markAsConsulted("demandes", n);
+      } else if (hash === "planning") {
+        const n = seances.filter(
+          (s) => new Date(s.date + "T" + s.heureDebut) >= new Date()
+        ).length;
+        if (n > 0) markAsConsulted("seances_admin", n);
+      }
+    }
+  }, [location.hash, inscriptions, seances, getReportsEnAttente, markAsConsulted]);
+
+  // Charger les coaches depuis l'API
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setCoachsLoading(true);
+      try {
+        const data = await api.get<{ coaches: unknown[] }>("/api/coaches");
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.coaches)) {
+          const list: Coach[] = (data.coaches as Record<string, unknown>[]).map((c) => ({
+            id: String(c.id ?? ""),
+            user_id: c.user_id != null ? String(c.user_id) : undefined,
+            nom: String(c.nom ?? ""),
+            prenom: String(c.prenom ?? ""),
+            email: String(c.email ?? ""),
+            mdp: "",
+            specialites: Array.isArray(c.specialites) ? (c.specialites as string[]) : [],
+            tel: String(c.tel ?? ""),
+            disponibilites: [],
+          }));
+          setCoachs(list);
+        }
+      } catch {
+        if (!cancelled) setCoachs([]);
+      } finally {
+        if (!cancelled) setCoachsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refetchCoachs = useCallback(async () => {
+    try {
+      const data = await api.get<{ coaches: unknown[] }>("/api/coaches");
+      if (data.success && Array.isArray(data.coaches)) {
+        const list: Coach[] = (data.coaches as Record<string, unknown>[]).map((c) => ({
+          id: String(c.id ?? ""),
+          user_id: c.user_id != null ? String(c.user_id) : undefined,
+          nom: String(c.nom ?? ""),
+          prenom: String(c.prenom ?? ""),
+          email: String(c.email ?? ""),
+          mdp: "",
+          specialites: Array.isArray(c.specialites) ? (c.specialites as string[]) : [],
+          tel: String(c.tel ?? ""),
+          disponibilites: [],
+        }));
+        setCoachs(list);
+      }
+    } catch {
+      setCoachs([]);
+    }
+  }, []);
+
   const [coachDialogOpen, setCoachDialogOpen] = useState(false);
   const [coachEnEdition, setCoachEnEdition] = useState<Coach | null>(null);
   const [nouveauCoach, setNouveauCoach] = useState<Omit<Coach, "id">>({
@@ -189,9 +229,17 @@ const AdminPage = () => {
     tel: "",
   });
 
-  const aValider = inscriptions.filter((i) => i.statut === "en_attente_validation").length;
-  const aPieces = inscriptions.filter((i) => i.statut === "en_attente_pieces").length;
-  const abonnementsExpirant = abonnementsMock.filter((a) => a.statut === "a_renouveler").length;
+  const [demandesEnAttenteCount, setDemandesEnAttenteCount] = useState(0);
+  useEffect(() => {
+    api.get<{ demandes?: unknown[] }>("/api/demandes-inscription").then((data) => {
+      if (data.success && Array.isArray(data.demandes)) setDemandesEnAttenteCount(data.demandes.length);
+    }).catch(() => {});
+  }, []);
+
+  const inscriptionsEnBase = inscriptions.filter((i) => i.id.startsWith("ins-"));
+  const aValider = inscriptionsEnBase.filter((i) => i.statut === "en_attente_validation").length;
+  const aPieces = inscriptionsEnBase.filter((i) => i.statut === "en_attente_pieces").length;
+  const abonnementsExpirant = abonnements.filter((a) => a.statut === "a_renouveler").length;
 
   const getNomCompletCoach = (coach: Coach) => `${coach.prenom} ${coach.nom}`.trim();
 
@@ -233,7 +281,7 @@ const AdminPage = () => {
     });
   };
 
-  const handleSauvegarderCoach = () => {
+  const handleSauvegarderCoach = async () => {
     if (!nouveauCoach.nom.trim() || !nouveauCoach.prenom.trim() || !nouveauCoach.email.trim() || nouveauCoach.specialites.length === 0) {
       toast({
         variant: "destructive",
@@ -276,61 +324,112 @@ const AdminPage = () => {
     }
 
     if (coachEnEdition) {
-      // Modification
-      const nomCompletAvant = getNomCompletCoach(coachEnEdition);
+      // Modification dynamique : envoi au backend et base de données
       const nomCompletApres = getNomCompletCoach({
         ...coachEnEdition,
         ...nouveauCoach,
       } as Coach);
-
-      setCoachs((prev) =>
-        prev.map((c) => (c.id === coachEnEdition.id ? { ...coachEnEdition, ...nouveauCoach } : c))
-      );
-
-      // Mettre à jour les séances si le nom complet a changé
-      if (nomCompletAvant !== nomCompletApres) {
-        setSeances((prev) =>
-          prev.map((s) => (s.coach === nomCompletAvant ? { ...s, coach: nomCompletApres } : s))
-        );
+      try {
+        const body: Record<string, unknown> = {
+          nom: nouveauCoach.nom.trim(),
+          prenom: nouveauCoach.prenom.trim(),
+          email: nouveauCoach.email.trim(),
+          tel: nouveauCoach.tel?.trim() || "",
+          specialites: nouveauCoach.specialites,
+          sallesAssignees: [],
+        };
+        if (nouveauCoach.mdp?.trim()) {
+          body.password = nouveauCoach.mdp.trim();
+        }
+        await api.put(`/api/coaches/${coachEnEdition.id}`, body);
+        await refetchCoachs();
+        toast({
+          title: "Coach modifié",
+          description: `Les informations de ${nomCompletApres} ont été mises à jour dans la base de données.`,
+        });
+        fermerDialogCoach();
+      } catch (err: unknown) {
+        const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Erreur lors de la modification du coach.";
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: msg,
+        });
       }
-
-      toast({
-        title: "Coach modifié",
-        description: `Les informations de ${nomCompletApres} ont été mises à jour.`,
-      });
+      return;
     } else {
-      // Création
-      const nouveauId = `coach-${Date.now()}`;
-      const nouveauCoachComplet: Coach = {
-        id: nouveauId,
-        ...nouveauCoach,
-      };
-      const nomComplet = getNomCompletCoach(nouveauCoachComplet);
-
-      setCoachs((prev) => [...prev, nouveauCoachComplet]);
-      toast({
-        title: "Coach ajouté",
-        description: `${nomComplet} a été ajouté à la liste des coaches.`,
-      });
+      // Création via API
+      const nomComplet = `${nouveauCoach.prenom} ${nouveauCoach.nom}`.trim() || nouveauCoach.nom;
+      const password = nouveauCoach.mdp?.trim() || "Coach123!";
+      try {
+        await api.post("/api/coaches", {
+          nom: nouveauCoach.nom.trim(),
+          prenom: nouveauCoach.prenom.trim(),
+          email: nouveauCoach.email.trim(),
+          password,
+          tel: nouveauCoach.tel?.trim() || "",
+          specialites: nouveauCoach.specialites,
+          sallesAssignees: [],
+        });
+        await refetchCoachs();
+        toast({
+          title: "Coach ajouté",
+          description: `${nomComplet} a été ajouté à la liste des coaches.`,
+        });
+        fermerDialogCoach();
+      } catch (err: unknown) {
+        const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Erreur lors de l'ajout du coach.";
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: msg,
+        });
+      }
+      return;
     }
-
-    fermerDialogCoach();
   };
 
-  const handleSupprimerCoach = (coach: Coach) => {
+  const handleSupprimerCoach = async (coach: Coach) => {
     const nomComplet = getNomCompletCoach(coach);
     const ok = window.confirm(
       `Supprimer ${nomComplet} ? Les séances existantes garderont l'ancien nom.`
     );
     if (!ok) return;
-    setCoachs((prev) => prev.filter((c) => c.id !== coach.id));
-    toast({
-      title: "Coach supprimé",
-      description: `${nomComplet} a été supprimé de la liste.`,
-    });
+    const userId = coach.user_id;
+    if (!userId) {
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: "Impossible de supprimer : aucun user_id associé au coach.",
+      });
+      return;
+    }
+    try {
+      await api.delete(`/api/users/${userId}`);
+      await refetchCoachs();
+      toast({
+        title: "Coach supprimé",
+        description: `${nomComplet} a été supprimé de la liste.`,
+      });
+    } catch (err: unknown) {
+      const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Erreur lors de la suppression.";
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: msg,
+      });
+    }
   };
 
-  const handleValider = (inscription: Inscription) => {
+  const handleValider = async (inscription: Inscription) => {
+    if (!inscription.id.startsWith("ins-")) {
+      toast({
+        variant: "destructive",
+        title: "Impossible de valider",
+        description: "Cet élément ne provient pas de la base. Pour les nouveaux membres, utilisez la page « Demandes d'inscription ».",
+      });
+      return;
+    }
     if (!inscription.certificatMedical) {
       toast({
         variant: "destructive",
@@ -350,83 +449,50 @@ const AdminPage = () => {
       );
       return;
     }
-    
-    // Valider l'inscription
-    setInscriptions((prev) =>
-      prev.map((i) =>
-        i.id === inscription.id
-          ? {
-              ...i,
-              statut: "valide" as const,
-            }
-          : i
-      )
-    );
-    
-    // Créer un abonnement automatiquement si un type d'abonnement a été demandé
-    if (inscription.typeAbonnementDemande) {
-      const planSelectionne = plans.find((p) => p.name === inscription.typeAbonnementDemande);
-      
-      if (planSelectionne) {
-        const aujourdhui = new Date().toISOString().split("T")[0];
-        let dateFin: string;
-        let prix: number;
-        
-        // Calculer la date de fin et le prix selon le type
-        if (inscription.typeAbonnementDemande === "Mensuel") {
-          const d = new Date(aujourdhui);
-          d.setMonth(d.getMonth() + 1);
-          dateFin = d.toISOString().split("T")[0];
-          prix = parseInt(planSelectionne.price.replace(/\s/g, ""));
-        } else if (inscription.typeAbonnementDemande === "Trimestriel") {
-          const d = new Date(aujourdhui);
-          d.setMonth(d.getMonth() + 3);
-          dateFin = d.toISOString().split("T")[0];
-          prix = parseInt(planSelectionne.price.replace(/\s/g, ""));
-        } else {
-          const d = new Date(aujourdhui);
-          d.setMonth(d.getMonth() + 12);
-          dateFin = d.toISOString().split("T")[0];
-          prix = parseInt(planSelectionne.price.replace(/\s/g, ""));
-        }
-        
-        // Générer un ID de membre basé sur l'inscription ou utiliser l'ID existant si déjà membre
-        // Pour l'instant, on utilise l'email comme identifiant unique
-        // Dans le backend, cela sera géré automatiquement
-        const membreId = `m-${inscription.email.replace(/[^a-zA-Z0-9]/g, "-")}`;
-        
-        ajouterAbonnement({
-          id: `ab-${Date.now()}`,
-          membreId: membreId,
-          membreNom: `${inscription.prenom} ${inscription.nom}`,
-          membreEmail: inscription.email,
-          membreTel: inscription.telephone,
-          type: inscription.typeAbonnementDemande as any,
-          prix: prix,
-          dateDebut: aujourdhui,
-          dateFin: dateFin,
-          statut: "actif",
-          renouvellementAuto: false,
-        });
-      }
+    try {
+      await api.put(`/api/inscriptions/${inscription.id}/validate`);
+      await refetchInscriptions();
+      toast({
+        title: "Dossier validé",
+        description: `${inscription.prenom} ${inscription.nom} a été validé avec succès.`,
+      });
+    } catch (err: unknown) {
+      const e = err as { message?: string; status?: number };
+      const msg = e?.message ?? "Erreur lors de la validation.";
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: msg,
+      });
     }
-    
-    toast({
-      title: "Dossier validé",
-      description: `${inscription.prenom} ${inscription.nom} a été validé avec succès${inscription.typeAbonnementDemande ? ` et un abonnement ${inscription.typeAbonnementDemande} a été créé.` : "."}`,
-    });
   };
 
 
-  const handleRejeter = (inscription: Inscription) => {
-    setInscriptions((prev) =>
-      prev.map((i) => (i.id === inscription.id ? { ...i, statut: "rejete" as const } : i))
-    );
-    toast({
-      variant: "destructive",
-      title: "Dossier rejeté",
-      description: `Le dossier de ${inscription.prenom} ${inscription.nom} a été rejeté.`,
-    });
+  const handleRejeter = async (inscription: Inscription) => {
+    if (!inscription.id.startsWith("ins-")) {
+      toast({
+        variant: "destructive",
+        title: "Impossible de rejeter",
+        description: "Cet élément ne provient pas de la base. Utilisez la page « Demandes d'inscription » pour les refus.",
+      });
+      return;
+    }
+    try {
+      await api.put(`/api/inscriptions/${inscription.id}/reject`, {});
+      await refetchInscriptions();
+      toast({
+        variant: "destructive",
+        title: "Dossier rejeté",
+        description: `Le dossier de ${inscription.prenom} ${inscription.nom} a été rejeté.`,
+      });
+    } catch (err: unknown) {
+      const e = err as { message?: string };
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: e?.message ?? "Erreur lors du rejet.",
+      });
+    }
   };
 
   // Gestion des séances
@@ -521,7 +587,7 @@ const AdminPage = () => {
     return minutesDebutSeance >= minutesDebutDispo && minutesFinSeance <= minutesFinDispo;
   };
 
-  const handleSauvegarderSeance = () => {
+  const handleSauvegarderSeance = async () => {
     if (!nouvelleSeance.coach || !nouvelleSeance.salle) {
       toast({
         variant: "destructive",
@@ -586,12 +652,41 @@ const AdminPage = () => {
         description: `La séance de ${coursData[nouvelleSeance.activite].nom} a été modifiée avec succès.`,
       });
     } else {
-      const nouvelleId = `s${Date.now()}`;
-      setSeances((prev) => [...prev, { ...nouvelleSeance, id: nouvelleId }]);
-      toast({
-        title: "Séance créée",
-        description: `La séance de ${coursData[nouvelleSeance.activite].nom} a été créée avec succès.`,
-      });
+      const coach = coachs.find((c) => getNomCompletCoach(c) === nouvelleSeance.coach);
+      const coach_id = coach?.id;
+      if (!coach_id) {
+        toast({
+          variant: "destructive",
+          title: "Coach invalide",
+          description: "Veuillez sélectionner un coach.",
+        });
+        return;
+      }
+      try {
+        await api.post("/api/seances", {
+          activite: nouvelleSeance.activite,
+          coach_id,
+          salle: nouvelleSeance.salle,
+          date: nouvelleSeance.date,
+          heure_debut: nouvelleSeance.heureDebut,
+          heure_fin: nouvelleSeance.heureFin,
+          capacite_max: nouvelleSeance.capaciteMax ?? 20,
+        });
+        await refetchSeances();
+        toast({
+          title: "Séance créée",
+          description: `La séance de ${coursData[nouvelleSeance.activite].nom} a été créée avec succès.`,
+        });
+        fermerDialogSeance();
+      } catch (err: unknown) {
+        const e = err as { message?: string };
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: e?.message ?? "Erreur lors de la création de la séance.",
+        });
+      }
+      return;
     }
     fermerDialogSeance();
   };
@@ -633,7 +728,20 @@ const AdminPage = () => {
           </div>
 
           {/* Stats */}
-          <div className="grid sm:grid-cols-3 gap-6 mb-8">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <Link to="/demandes-inscription" className="block">
+              <div className="glass-card p-6 hover:border-primary/50 transition-colors">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
+                    <FileCheck className="w-6 h-6 text-primary" />
+                  </div>
+                  <div>
+                    <p className="font-display text-2xl font-bold">{demandesEnAttenteCount}</p>
+                    <p className="text-muted-foreground text-sm">Demandes d'inscription</p>
+                  </div>
+                </div>
+              </div>
+            </Link>
             <Link to="/admin#validations" className="block">
               <div className="glass-card p-6 hover:border-primary/50 transition-colors">
                 <div className="flex items-center gap-4">
@@ -642,7 +750,7 @@ const AdminPage = () => {
                   </div>
                   <div>
                     <p className="font-display text-2xl font-bold">{aValider}</p>
-                    <p className="text-muted-foreground text-sm">À valider</p>
+                    <p className="text-muted-foreground text-sm">À valider (dossiers)</p>
                   </div>
                 </div>
               </div>
@@ -682,7 +790,27 @@ const AdminPage = () => {
 
           {/* Tabs */}
           <div className="glass-card p-6">
-            <Tabs defaultValue="validations" className="w-full">
+            <Tabs
+              value={adminTab}
+              onValueChange={(v) => {
+                setAdminTab(v);
+                if (v === "signalements") {
+                  const n = getReportsEnAttente().length;
+                  if (n > 0) markAsConsulted("signalements", n);
+                } else if (v === "validations") {
+                  const n = inscriptions.filter(
+                    (i) => i.statut !== "valide" && i.statut !== "rejete"
+                  ).length;
+                  if (n > 0) markAsConsulted("demandes", n);
+                } else if (v === "planning") {
+                  const n = seances.filter(
+                    (s) => new Date(s.date + "T" + s.heureDebut) >= new Date()
+                  ).length;
+                  if (n > 0) markAsConsulted("seances_admin", n);
+                }
+              }}
+              className="w-full"
+            >
               <TabsList className="grid w-full grid-cols-4 lg:w-auto lg:inline-grid mb-6 bg-secondary">
                 <TabsTrigger value="validations" className="flex items-center gap-2">
                   <FileCheck className="w-4 h-4" />
@@ -723,7 +851,7 @@ const AdminPage = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {inscriptions
+                      {inscriptionsEnBase
                         .filter((i) => i.statut !== "valide" && i.statut !== "rejete")
                         .map((inscription) => (
                           <TableRow key={inscription.id} className="border-border">
@@ -782,7 +910,7 @@ const AdminPage = () => {
                               </Badge>
                             </TableCell>
                             <TableCell className="text-right">
-                              {inscription.statut === "en_attente_validation" && (
+                              {(inscription.statut === "en_attente_validation" || inscription.statut === "en_attente_pieces") && (
                                 <div className="flex justify-end gap-2">
                                   <Button
                                     size="sm"
@@ -790,7 +918,7 @@ const AdminPage = () => {
                                     onClick={() => handleValider(inscription)}
                                   >
                                     <Check className="w-4 h-4 mr-1" />
-                                    Valider
+                                    Accepter
                                   </Button>
                                   <Button
                                     size="sm"
@@ -798,7 +926,7 @@ const AdminPage = () => {
                                     onClick={() => handleRejeter(inscription)}
                                   >
                                     <X className="w-4 h-4 mr-1" />
-                                    Rejeter
+                                    Refuser
                                   </Button>
                                 </div>
                               )}
@@ -885,7 +1013,7 @@ const AdminPage = () => {
                 </div>
               </TabsContent>
 
-              <TabsContent value="planning">
+              <TabsContent value="planning" id="planning">
                 <div className="flex items-center justify-between mb-6">
                   <div>
                     <h2 className="font-display text-xl font-bold mb-2">Planification des séances</h2>
@@ -1060,16 +1188,22 @@ const AdminPage = () => {
                                   <Button
                                     size="sm"
                                     className="bg-green-600 hover:bg-green-700"
-                                    onClick={() => {
-                                      setSeances((prev) =>
-                                        prev.map((s) =>
-                                          s.id === seance.id ? { ...s, completee: true } : s
-                                        )
-                                      );
-                                      toast({
-                                        title: "Présence confirmée",
-                                        description: `La séance du ${formatDate(seance.date)} a été confirmée. Elle apparaîtra comme complétée dans l'espace coach.`,
-                                      });
+                                    onClick={async () => {
+                                      try {
+                                        await api.put(`/api/seances/${seance.id}/complete`);
+                                        await refetchSeances();
+                                        toast({
+                                          title: "Présence confirmée",
+                                          description: `La séance du ${formatDate(seance.date)} a été confirmée. Elle apparaîtra comme complétée dans l'espace coach.`,
+                                        });
+                                      } catch (err: unknown) {
+                                        const e = err as { message?: string };
+                                        toast({
+                                          variant: "destructive",
+                                          title: "Erreur",
+                                          description: e?.message ?? "Erreur lors de la confirmation.",
+                                        });
+                                      }
                                     }}
                                   >
                                     <Check className="w-4 h-4 mr-2" />
@@ -1161,7 +1295,7 @@ const AdminPage = () => {
                 </div>
               </TabsContent>
 
-              <TabsContent value="signalements">
+              <TabsContent value="signalements" id="signalements">
                 <div className="flex items-center justify-between mb-6">
                   <div>
                     <h2 className="font-display text-xl font-bold mb-2">Gestion des signalements</h2>
@@ -1248,14 +1382,41 @@ const AdminPage = () => {
                                     Répondre
                                   </Button>
                                 )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  onClick={async () => {
+                                    if (!window.confirm("Supprimer ce signalement ? Cette action est irréversible.")) return;
+                                    const result = await supprimerReportApi(report.id);
+                                    if (result.success) {
+                                      toast({ title: "Signalement supprimé", description: "Le signalement a été supprimé." });
+                                    } else {
+                                      toast({ title: "Erreur", description: result.message ?? "Impossible de supprimer.", variant: "destructive" });
+                                    }
+                                  }}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
                                 <Select
                                   value={report.statut}
-                                  onValueChange={(value) => {
-                                    modifierReport(report.id, { statut: value as StatutReport });
-                                    toast({
-                                      title: "Statut mis à jour",
-                                      description: `Le statut du signalement a été changé en "${statutReportConfig[value as StatutReport].label}".`,
+                                  onValueChange={async (value) => {
+                                    const result = await repondreReport(report.id, {
+                                      reponse_admin: report.reponseAdmin ?? "",
+                                      statut: value as StatutReport,
                                     });
+                                    if (result.success) {
+                                      toast({
+                                        title: "Statut mis à jour",
+                                        description: `Le statut du signalement a été changé en "${statutReportConfig[value as StatutReport].label}".`,
+                                      });
+                                    } else {
+                                      toast({
+                                        title: "Erreur",
+                                        description: result.message ?? "Impossible de mettre à jour le statut.",
+                                        variant: "destructive",
+                                      });
+                                    }
                                   }}
                                 >
                                   <SelectTrigger className="w-40">
@@ -1700,20 +1861,27 @@ const AdminPage = () => {
                   Annuler
                 </Button>
                 <Button
-                  onClick={() => {
+                  onClick={async () => {
                     if (!reportEnCours) return;
-                    modifierReport(reportEnCours, {
-                      reponseAdmin: reponseReport,
-                      dateReponse: new Date().toISOString().split("T")[0],
+                    const result = await repondreReport(reportEnCours, {
+                      reponse_admin: reponseReport,
                       statut: statutReport,
                     });
-                    toast({
-                      title: "Réponse envoyée",
-                      description: "Votre réponse a été enregistrée et le statut mis à jour.",
-                    });
-                    setReportEnCours(null);
-                    setReponseReport("");
-                    setStatutReport("en_attente");
+                    if (result.success) {
+                      toast({
+                        title: "Réponse envoyée",
+                        description: "Votre réponse a été enregistrée. Le membre la verra dans « Mes signalements ».",
+                      });
+                      setReportEnCours(null);
+                      setReponseReport("");
+                      setStatutReport("en_attente");
+                    } else {
+                      toast({
+                        title: "Erreur",
+                        description: result.message ?? "Impossible d'envoyer la réponse.",
+                        variant: "destructive",
+                      });
+                    }
                   }}
                 >
                   <MessageSquare className="w-4 h-4 mr-2" />

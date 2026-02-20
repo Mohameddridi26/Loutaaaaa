@@ -7,7 +7,8 @@ const getAllSeances = async (req, res) => {
     const { date, coach_id } = req.query;
 
     let query = `
-      SELECT s.*, 
+      SELECT s.*,
+        (SELECT COUNT(*) FROM reservations r WHERE r.seance_id = s.id) AS inscrits,
         CONCAT(u.prenom, ' ', u.nom) as coach_nom,
         u.email as coach_email
       FROM seances s
