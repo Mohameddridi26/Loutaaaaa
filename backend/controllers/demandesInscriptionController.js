@@ -1,6 +1,7 @@
 const pool = require('../config/database');
 const { generateId, formatDate, calculateEndDate, generateNumeroMembre } = require('../utils/helpers');
 const { runMigrations } = require('../runMigrations');
+const { sendWelcome } = require('../utils/email');
 
 // Liste des demandes d'inscription (membres EN_ATTENTE) avec détails dossier (documents, pièces manquantes)
 const getDemandesInscription = async (req, res) => {
@@ -172,6 +173,11 @@ const acceptDemande = async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, 'actif')`,
       [abId, userId, tarif_id, typeDemande, prix, date_debut, date_fin]
     );
+
+    const [userRow] = await pool.execute('SELECT email, prenom FROM users WHERE id = ?', [userId]);
+    if (userRow.length > 0 && userRow[0].email) {
+      sendWelcome(userRow[0].email, userRow[0].prenom || null, numero_membre).catch(() => {});
+    }
 
     res.json({
       success: true,

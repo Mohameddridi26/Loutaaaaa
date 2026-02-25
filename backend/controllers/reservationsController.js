@@ -1,5 +1,6 @@
 const pool = require('../config/database');
-const { generateId, formatDate, timeOverlaps } = require('../utils/helpers');
+const { generateId, formatDate, timeOverlaps, isPastDate } = require('../utils/helpers');
+const { sendConfirmationReservation } = require('../utils/email');
 
 // Obtenir toutes les réservations
 const getAllReservations = async (req, res) => {
@@ -70,6 +71,31 @@ const createReservation = async (req, res) => {
 
     const seance = seances[0];
 
+    // Ne pas permettre de réserver une séance dont la date (ou l'heure) est déjà passée
+    const dateSeanceStr = formatDate(seance.date);
+    if (isPastDate(seance.date)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Impossible de réserver une séance passée.'
+      });
+    }
+    if (dateSeanceStr) {
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      if (dateSeanceStr === todayStr && seance.heure_debut) {
+        const timeStr = String(seance.heure_debut).trim();
+        const [h, m] = timeStr.split(':').map(Number);
+        const nowMinutes = today.getHours() * 60 + today.getMinutes();
+        const seanceMinutes = (h || 0) * 60 + (m || 0);
+        if (seanceMinutes < nowMinutes) {
+          return res.status(400).json({
+            success: false,
+            message: 'Impossible de réserver une séance dont l\'horaire est déjà passé.'
+          });
+        }
+      }
+    }
+
     // Nombre d'inscrits (compté depuis les réservations)
     const [[{ inscrits }]] = await pool.execute(
       'SELECT COUNT(*) AS inscrits FROM reservations WHERE seance_id = ?',
@@ -121,6 +147,23 @@ const createReservation = async (req, res) => {
       VALUES (?, ?, ?, ?)`,
       [id, user_id, seance_id, formatDate(new Date())]
     );
+
+    // Envoyer l'email de confirmation au membre
+    const [userRows] = await pool.execute(
+      'SELECT email, prenom FROM users WHERE id = ?',
+      [user_id]
+    );
+    const userRow = userRows[0];
+    if (userRow && userRow.email) {
+      await sendConfirmationReservation(
+        userRow.email,
+        userRow.prenom || null,
+        seance.activite || null,
+        seance.date,
+        seance.heure_debut || null,
+        seance.salle || null
+      );
+    }
 
     res.status(201).json({
       success: true,

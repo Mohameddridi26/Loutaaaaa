@@ -10,7 +10,7 @@ import {
   DollarSign,
   Eye,
   Pause,
-  CreditCard,
+  Trash2,
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -39,7 +39,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { type Abonnement, type StatutAbonnement } from "@/lib/abonnements";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { type Abonnement, type StatutAbonnement, type TypeAbonnement } from "@/lib/abonnements";
 import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -52,13 +61,27 @@ const statutConfig: Record<StatutAbonnement, { label: string; className: string 
   suspendu: { label: "Suspendu", className: "bg-muted text-muted-foreground border-border" },
 };
 
+const GEL_FORFAITS: TypeAbonnement[] = ["Trimestriel", "Annuel"];
+
+const methodePaiementLabels: Record<string, string> = {
+  carte_bancaire: "Carte bancaire",
+  especes: "Espèces",
+  virement: "Virement",
+  cheque: "Chèque",
+};
+
 const AbonnementsPage = () => {
   const { toast } = useToast();
-  const { abonnements, renouvelerAbonnement, modifierAbonnement } = useAbonnements();
+  const { abonnements, renouvelerAbonnement, modifierAbonnement, supprimerAbonnement, mettreEnGel, terminerGel } = useAbonnements();
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<string>("tous");
   const [selectedAbonnement, setSelectedAbonnement] = useState<Abonnement | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [gelDialogOpen, setGelDialogOpen] = useState(false);
+  const [gelAbonnement, setGelAbonnement] = useState<Abonnement | null>(null);
+  const [dateDebutGel, setDateDebutGel] = useState("");
+  const [dateFinGel, setDateFinGel] = useState("");
+  const [abonnementToDelete, setAbonnementToDelete] = useState<Abonnement | null>(null);
 
   const openDetails = (a: Abonnement) => {
     setSelectedAbonnement(a);
@@ -74,6 +97,8 @@ const AbonnementsPage = () => {
       filtered = filtered.filter((a) => a.statut === "expire");
     } else if (activeTab === "a_renouveler") {
       filtered = filtered.filter((a) => a.statut === "a_renouveler");
+    } else if (activeTab === "suspendus") {
+      filtered = filtered.filter((a) => a.statut === "suspendu");
     }
 
     if (search.trim()) {
@@ -115,6 +140,67 @@ const AbonnementsPage = () => {
       toast({ title: "Abonnement suspendu", description: `L'abonnement de ${a.membreNom} a été suspendu.` });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erreur lors de la suspension.";
+      toast({ variant: "destructive", title: "Erreur", description: msg });
+    }
+  };
+
+  const openGelDialog = (a: Abonnement) => {
+    setGelAbonnement(a);
+    const today = new Date().toISOString().split("T")[0];
+    setDateDebutGel(today);
+    const fin = new Date();
+    fin.setDate(fin.getDate() + 14);
+    setDateFinGel(fin.toISOString().split("T")[0]);
+    setGelDialogOpen(true);
+  };
+
+  const handleMettreEnGel = async () => {
+    if (!gelAbonnement || !dateDebutGel || !dateFinGel) return;
+    if (new Date(dateFinGel) <= new Date(dateDebutGel)) {
+      toast({ variant: "destructive", title: "Dates invalides", description: "La date de fin doit être après la date de début." });
+      return;
+    }
+    try {
+      await mettreEnGel(gelAbonnement.id, dateDebutGel, dateFinGel);
+      toast({
+        title: "Gel enregistré",
+        description: `L'abonnement de ${gelAbonnement.membreNom} est suspendu du ${dateDebutGel} au ${dateFinGel}. La fin d'abonnement a été reportée.`,
+      });
+      setGelDialogOpen(false);
+      setGelAbonnement(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors du gel.";
+      toast({ variant: "destructive", title: "Erreur", description: msg });
+    }
+  };
+
+  const handleTerminerGel = async (a: Abonnement) => {
+    try {
+      await terminerGel(a.id);
+      toast({ title: "Gel terminé", description: `L'abonnement de ${a.membreNom} est de nouveau actif.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur.";
+      toast({ variant: "destructive", title: "Erreur", description: msg });
+    }
+  };
+
+  const canGel = (a: Abonnement) =>
+    GEL_FORFAITS.includes(a.type) && a.statut === "actif";
+  const isEnGel = (a: Abonnement) =>
+    a.statut === "suspendu" && a.gelDebut && a.gelFin;
+
+  const handleSupprimerAbonnement = async () => {
+    if (!abonnementToDelete) return;
+    try {
+      await supprimerAbonnement(abonnementToDelete.id);
+      toast({
+        title: "Abonnement supprimé",
+        description: `L'abonnement de ${abonnementToDelete.membreNom} a été supprimé. Le membre n'a plus cet abonnement.`,
+      });
+      setAbonnementToDelete(null);
+      setSheetOpen(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de la suppression.";
       toast({ variant: "destructive", title: "Erreur", description: msg });
     }
   };
@@ -202,6 +288,7 @@ const AbonnementsPage = () => {
                   <TabsTrigger value="tous">Tous</TabsTrigger>
                   <TabsTrigger value="actifs">Actifs</TabsTrigger>
                   <TabsTrigger value="a_renouveler">À renouveler</TabsTrigger>
+                  <TabsTrigger value="suspendus">En gel</TabsTrigger>
                   <TabsTrigger value="expires">Expirés</TabsTrigger>
                 </TabsList>
               </Tabs>
@@ -270,16 +357,27 @@ const AbonnementsPage = () => {
                                       <RefreshCw className="w-4 h-4 mr-2" />
                                       Renouveler
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => handleSuspendre(abonnement)}>
-                                      <Pause className="w-4 h-4 mr-2" />
-                                      Suspendre
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem>
-                                      <CreditCard className="w-4 h-4 mr-2" />
-                                      Paiement
+                                    {canGel(abonnement) && (
+                                      <DropdownMenuItem onClick={() => openGelDialog(abonnement)}>
+                                        <Pause className="w-4 h-4 mr-2" />
+                                        Mettre en gel
+                                      </DropdownMenuItem>
+                                    )}
+                                    {isEnGel(abonnement) && (
+                                      <DropdownMenuItem onClick={() => handleTerminerGel(abonnement)}>
+                                        <RefreshCw className="w-4 h-4 mr-2" />
+                                        Terminer le gel
+                                      </DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      onClick={() => setAbonnementToDelete(abonnement)}
+                                    >
+                                      <Trash2 className="w-4 h-4 mr-2" />
+                                      Supprimer l'abonnement
                                     </DropdownMenuItem>
                                   </>
-)}
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
@@ -316,10 +414,16 @@ const AbonnementsPage = () => {
                       <p><span className="text-muted-foreground">Prix:</span> {selectedAbonnement.prix.toLocaleString("fr-TN")} DT</p>
                       <p><span className="text-muted-foreground">Début:</span> {formatDate(selectedAbonnement.dateDebut)}</p>
                       <p><span className="text-muted-foreground">Fin:</span> {formatDate(selectedAbonnement.dateFin)}</p>
+                      {isEnGel(selectedAbonnement) && selectedAbonnement.gelDebut && selectedAbonnement.gelFin && (
+                        <p className="text-amber-600">
+                          Gel du {formatDate(selectedAbonnement.gelDebut)} au {formatDate(selectedAbonnement.gelFin)}
+                        </p>
+                      )}
                       <p><span className="text-muted-foreground">Renouvellement auto:</span> {selectedAbonnement.renouvellementAuto ? "Oui" : "Non"}</p>
+                      <p><span className="text-muted-foreground">Type de paiement:</span> {selectedAbonnement.methodePaiement ? methodePaiementLabels[selectedAbonnement.methodePaiement] ?? selectedAbonnement.methodePaiement : "—"}</p>
                     </div>
                   </div>
-                  <div className="flex gap-2 pt-4">
+                  <div className="flex flex-wrap gap-2 pt-4">
                     {selectedAbonnement.statut !== "expire" && (
                       <>
                         <Button
@@ -330,13 +434,26 @@ const AbonnementsPage = () => {
                           <RefreshCw className="w-4 h-4 mr-1" />
                           Renouveler
                         </Button>
+                        {canGel(selectedAbonnement) && (
+                          <Button size="sm" variant="outline" onClick={() => { setSheetOpen(false); openGelDialog(selectedAbonnement); }}>
+                            <Pause className="w-4 h-4 mr-1" />
+                            Mettre en gel
+                          </Button>
+                        )}
+                        {isEnGel(selectedAbonnement) && (
+                          <Button size="sm" variant="outline" onClick={() => handleTerminerGel(selectedAbonnement)}>
+                            <RefreshCw className="w-4 h-4 mr-1" />
+                            Terminer le gel
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => handleSuspendre(selectedAbonnement)}
+                          className="text-destructive border-destructive/50 hover:bg-destructive/10"
+                          onClick={() => { setSheetOpen(false); setAbonnementToDelete(selectedAbonnement); }}
                         >
-                          <Pause className="w-4 h-4 mr-1" />
-                          Suspendre
+                          <Trash2 className="w-4 h-4 mr-1" />
+                          Supprimer l'abonnement
                         </Button>
                       </>
                     )}
@@ -345,6 +462,77 @@ const AbonnementsPage = () => {
               )}
             </SheetContent>
           </Sheet>
+
+          {/* Dialog confirmation suppression */}
+          <Dialog open={!!abonnementToDelete} onOpenChange={(open) => { if (!open) setAbonnementToDelete(null); }}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Supprimer l'abonnement</DialogTitle>
+                <DialogDescription>
+                  {abonnementToDelete && (
+                    <>
+                      Êtes-vous sûr de vouloir supprimer définitivement l'abonnement de <strong>{abonnementToDelete.membreNom}</strong> ({abonnementToDelete.type}) ? Le membre n'aura plus cet abonnement sur son espace. Cette action est irréversible.
+                    </>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setAbonnementToDelete(null)}>
+                  Annuler
+                </Button>
+                <Button variant="destructive" onClick={handleSupprimerAbonnement}>
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Supprimer
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Dialog Mettre en gel */}
+          <Dialog open={gelDialogOpen} onOpenChange={(open) => { if (!open) { setGelDialogOpen(false); setGelAbonnement(null); } }}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Mettre l'abonnement en gel</DialogTitle>
+                <DialogDescription>
+                  Suspension temporaire (Trimestriel / Annuel). La fin d'abonnement sera reportée d'autant de jours. Réservé aux forfaits Trimestriel et Annuel.
+                </DialogDescription>
+              </DialogHeader>
+              {gelAbonnement && (
+                <div className="space-y-4 py-4">
+                  <p className="text-sm text-muted-foreground">
+                    Membre : <span className="font-medium text-foreground">{gelAbonnement.membreNom}</span> — {gelAbonnement.type}
+                  </p>
+                  <div className="space-y-2">
+                    <Label htmlFor="date-debut-gel">Début du gel</Label>
+                    <Input
+                      id="date-debut-gel"
+                      type="date"
+                      value={dateDebutGel}
+                      onChange={(e) => setDateDebutGel(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="date-fin-gel">Fin du gel</Label>
+                    <Input
+                      id="date-fin-gel"
+                      type="date"
+                      value={dateFinGel}
+                      onChange={(e) => setDateFinGel(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setGelDialogOpen(false)}>
+                  Annuler
+                </Button>
+                <Button onClick={handleMettreEnGel}>
+                  <Pause className="w-4 h-4 mr-2" />
+                  Mettre en gel
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </main>
       <Footer />

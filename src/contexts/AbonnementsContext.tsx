@@ -14,6 +14,10 @@ interface AbonnementsContextType {
   supprimerAbonnement: (id: string) => Promise<void>;
   getAbonnementMembre: (membreId: string) => Abonnement | undefined;
   renouvelerAbonnement: (abonnementId: string, nouveauType: TypeAbonnement, nouveauPrix: number) => Promise<void>;
+  /** Mettre en gel (Trimestriel / Annuel uniquement) */
+  mettreEnGel: (abonnementId: string, dateDebutGel: string, dateFinGel: string) => Promise<void>;
+  /** Terminer le gel */
+  terminerGel: (abonnementId: string) => Promise<void>;
 }
 
 const AbonnementsContext = createContext<AbonnementsContextType | undefined>(undefined);
@@ -36,6 +40,8 @@ function mapApiToAbonnement(a: Record<string, unknown>): Abonnement {
   const tarifId = String(a.tarif_id ?? "");
   const type = tarifIdToType[tarifId.toLowerCase()] ?? "Mensuel";
   const prix = Number(a.tarif_price ?? a.prix ?? 0) || (type === "Mensuel" ? 160 : type === "Trimestriel" ? 420 : 1460);
+  const gelDebut = a.gel_debut;
+  const gelFin = a.gel_fin;
   return {
     id: String(a.id ?? ""),
     membreId: String(a.user_id ?? ""),
@@ -48,6 +54,9 @@ function mapApiToAbonnement(a: Record<string, unknown>): Abonnement {
     dateFin: typeof dateFin === "string" ? dateFin.slice(0, 10) : "",
     statut: (a.statut as StatutAbonnement) ?? "actif",
     renouvellementAuto: false,
+    gelDebut: gelDebut != null ? String(gelDebut).slice(0, 10) : null,
+    gelFin: gelFin != null ? String(gelFin).slice(0, 10) : null,
+    methodePaiement: a.methode_paiement != null ? String(a.methode_paiement) : null,
   };
 }
 
@@ -116,12 +125,8 @@ export const AbonnementsProvider = ({ children }: { children: ReactNode }) => {
 
   const supprimerAbonnement = useCallback(
     async (id: string) => {
-      try {
-        await api.put(`/api/abonnements/${id}`, { statut: "suspendu" });
-        await refetch();
-      } catch (err) {
-        throw err;
-      }
+      await api.delete(`/api/abonnements/${id}`);
+      await refetch();
     },
     [refetch]
   );
@@ -148,6 +153,25 @@ export const AbonnementsProvider = ({ children }: { children: ReactNode }) => {
     [refetch]
   );
 
+  const mettreEnGel = useCallback(
+    async (abonnementId: string, dateDebutGel: string, dateFinGel: string) => {
+      await api.put(`/api/abonnements/${abonnementId}/gel`, {
+        date_debut_gel: dateDebutGel,
+        date_fin_gel: dateFinGel,
+      });
+      await refetch();
+    },
+    [refetch]
+  );
+
+  const terminerGel = useCallback(
+    async (abonnementId: string) => {
+      await api.put(`/api/abonnements/${abonnementId}/gel/reprendre`);
+      await refetch();
+    },
+    [refetch]
+  );
+
   return (
     <AbonnementsContext.Provider
       value={{
@@ -161,6 +185,8 @@ export const AbonnementsProvider = ({ children }: { children: ReactNode }) => {
         supprimerAbonnement,
         getAbonnementMembre,
         renouvelerAbonnement,
+        mettreEnGel,
+        terminerGel,
       }}
     >
       {children}

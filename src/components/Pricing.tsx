@@ -40,14 +40,14 @@ const Pricing = () => {
           </div>
         ) : (
         <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-          {plansActifs.map((plan) => (
+          {plansActifs.map((plan, i) => (
             <div
               key={plan.name}
-              className={`relative rounded-2xl p-8 transition-all duration-300 ${
+              className={`relative rounded-2xl p-8 transition-all duration-300 card-hover-lift animate-fade-in-up ${
                 plan.popular
-                  ? "bg-gradient-to-b from-primary/20 to-card border-2 border-primary scale-105"
+                  ? "bg-gradient-to-b from-primary/20 to-card border-2 border-primary scale-105 md:scale-105"
                   : "bg-card border border-border hover:border-primary/50"
-              }`}
+              } ${i === 0 ? "delay-100" : i === 1 ? "delay-200" : "delay-300"}`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground px-4 py-1 rounded-full text-sm font-semibold flex items-center gap-1">

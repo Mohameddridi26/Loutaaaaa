@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getAllAbonnements, getAbonnementByUserId, createAbonnement, updateAbonnement, renewAbonnement } = require('../controllers/abonnementsController');
+const { getAllAbonnements, getAbonnementByUserId, createAbonnement, updateAbonnement, deleteAbonnement, startGel, endGel, renewAbonnement } = require('../controllers/abonnementsController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
 router.use(authenticateToken);
@@ -17,7 +17,15 @@ router.post('/', requireRole('admin', 'membre'), createAbonnement);
 // Mettre à jour un abonnement (statut)
 router.put('/:id', requireRole('admin'), updateAbonnement);
 
+// Supprimer définitivement un abonnement
+router.delete('/:id', requireRole('admin'), deleteAbonnement);
+
 // Renouveler un abonnement
-router.put('/:id/renew', renewAbonnement);
+router.put('/:id/renew', requireRole('admin'), renewAbonnement);
+
+// Mettre en gel (Trimestriel / Annuel uniquement)
+router.put('/:id/gel', requireRole('admin'), startGel);
+// Terminer le gel
+router.put('/:id/gel/reprendre', requireRole('admin'), endGel);
 
 module.exports = router;

@@ -27,19 +27,25 @@ function mapApiSeanceToSeance(s: {
   coach_id?: string;
   coach_nom?: string;
   salle: string;
-  date: string;
+  date: string | Date;
   heure_debut?: string | Date;
   heure_fin?: string | Date;
   capacite_max?: number;
   inscrits?: number;
   completee?: boolean;
 }): Seance {
+  const dateStr =
+    typeof s.date === "string"
+      ? s.date.slice(0, 10)
+      : s.date instanceof Date
+        ? `${s.date.getFullYear()}-${String(s.date.getMonth() + 1).padStart(2, "0")}-${String(s.date.getDate()).padStart(2, "0")}`
+        : "";
   return {
     id: s.id,
     activite: (s.activite as Seance["activite"]) || "musculation",
     coach: s.coach_nom ?? s.coach_id ?? "",
     salle: s.salle ?? "",
-    date: typeof s.date === "string" ? s.date.slice(0, 10) : "",
+    date: dateStr,
     heureDebut: toTimeStr(s.heure_debut),
     heureFin: toTimeStr(s.heure_fin),
     capaciteMax: s.capacite_max ?? 20,

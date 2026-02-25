@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   addWeeks,
   subWeeks,
@@ -38,7 +38,7 @@ const weekDays = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 type ViewMode = "semaine" | "mois";
 
 const CalendarPreview = () => {
-  const { seances, refetch: refetchSeances } = useSeances();
+  const { seances, refetch: refetchSeances, loading, error } = useSeances();
   const { reservations, reserverSeance, annulerReservationApi, membreEstInscrit, getReservationsSeance } = useReservations();
   const { user, isMembre, isAdmin } = useAuth();
   const { toast } = useToast();
@@ -47,6 +47,11 @@ const CalendarPreview = () => {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [seanceAReserver, setSeanceAReserver] = useState<string | null>(null);
   const [confirmationDialogOpen, setConfirmationDialogOpen] = useState(false);
+
+  // Recharger les séances depuis le backend à chaque affichage du planning (données dynamiques)
+  useEffect(() => {
+    refetchSeances();
+  }, [refetchSeances]);
 
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
@@ -216,6 +221,23 @@ const CalendarPreview = () => {
         </div>
 
         <div className="glass-card p-6 md:p-8 max-w-5xl mx-auto">
+          {error && (
+            <div className="mb-6 p-4 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span>{error}</span>
+              <Button variant="outline" size="sm" onClick={() => refetchSeances()}>
+                Réessayer
+              </Button>
+            </div>
+          )}
+          {loading && seances.length === 0 ? (
+            <div className="py-16 text-center text-muted-foreground">
+              <Calendar className="w-12 h-12 mx-auto mb-4 animate-pulse opacity-50" />
+              <p className="font-medium">Chargement du planning…</p>
+              <p className="text-sm mt-2">Les séances sont chargées depuis le serveur.</p>
+            </div>
+          ) : (
+          <>
           <div className="flex items-center justify-between mb-8">
             <div className="flex items-center gap-4">
               <Button
@@ -351,6 +373,11 @@ const CalendarPreview = () => {
                   const placesDisponibles = seance.capaciteMax ? seance.capaciteMax - (seance.inscrits ?? 0) : null;
                   const estComplet = seance.capaciteMax && (seance.inscrits ?? 0) >= seance.capaciteMax;
                   const reservationsSeance = getReservationsSeance(seance.id);
+                  const now = new Date();
+                  const todayStr = format(now, "yyyy-MM-dd");
+                  const heureNow = format(now, "HH:mm");
+                  const heureDebut = (seance.heureDebut || "").slice(0, 5);
+                  const seancePassee = seance.date < todayStr || (seance.date === todayStr && heureDebut <= heureNow);
 
                   return (
                     <div
@@ -429,6 +456,11 @@ const CalendarPreview = () => {
                                 <AlertCircle className="w-4 h-4 mr-2" />
                                 Séance complète
                               </Button>
+                            ) : seancePassee ? (
+                              <Button size="sm" variant="outline" className="w-full" disabled>
+                                <AlertCircle className="w-4 h-4 mr-2" />
+                                Séance passée
+                              </Button>
                             ) : (
                               <Button
                                 size="sm"
@@ -448,6 +480,8 @@ const CalendarPreview = () => {
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
       </div>
 

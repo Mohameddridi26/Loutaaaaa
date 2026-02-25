@@ -1,13 +1,22 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
-const { getAllInscriptions, createInscription, validateInscription, rejectInscription } = require('../controllers/inscriptionsController');
+const { getMyDocuments, getAllInscriptions, createInscription, validateInscription, rejectInscription } = require('../controllers/inscriptionsController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
-// CrÃ©er une inscription (public)
+// Créer une inscription (public)
 router.post('/', createInscription);
 
-// Toutes les autres routes nÃ©cessitent une authentification admin
 router.use(authenticateToken);
+
+// Documents du membre connecté (membre uniquement)
+router.get('/my-documents', (req, res) => {
+  if (req.user?.role !== 'membre') {
+    return res.status(403).json({ success: false, message: 'Réservé aux membres' });
+  }
+  return getMyDocuments(req, res);
+});
+
+// Routes admin uniquement
 router.use(requireRole('admin'));
 
 // Obtenir toutes les inscriptions

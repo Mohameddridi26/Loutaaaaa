@@ -29,6 +29,9 @@ const tarifsRoutes = require('./routes/tarifs');
 const uploadRoutes = require('./routes/upload');
 const demandesInscriptionRoutes = require('./routes/demandesInscription');
 const paiementsRoutes = require('./routes/paiements');
+const presencesRoutes = require('./routes/presences');
+const cronRoutes = require('./routes/cron');
+const coachIaRoutes = require('./routes/coachIa');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -42,6 +45,9 @@ app.use('/api/tarifs', tarifsRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/demandes-inscription', demandesInscriptionRoutes);
 app.use('/api/paiements', paiementsRoutes);
+app.use('/api/presences', presencesRoutes);
+app.use('/api/cron', cronRoutes);
+app.use('/api/coach-ia', coachIaRoutes);
 
 // Route de test
 app.get('/', (req, res) => {
@@ -82,7 +88,10 @@ app.use((req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
+const scheduler = require('./scheduler/scheduler');
+
 app.listen(PORT, () => {
   console.log(`Serveur demarre sur le port ${PORT}`);
   console.log(`API disponible sur http://localhost:${PORT}`);
+  scheduler.start();
 });

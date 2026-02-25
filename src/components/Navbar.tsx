@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell } from "lucide-react";
+import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell, QrCode, Bot, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationsContext";
@@ -15,6 +15,7 @@ import {
 const memberTabLinks = [
   { name: "Mon profil", short: "Profil", href: "/espace-membre/profil", icon: User },
   { name: "Mon abonnement", short: "Abonnement", href: "/espace-membre/abonnement", icon: CreditCard },
+  { name: "Coach IA", short: "Coach IA", href: "/espace-membre/coach-ia", icon: Bot },
   { name: "Mes réservations", short: "Réservations", href: "/espace-membre/reservations", icon: Calendar },
   { name: "Mes documents", short: "Documents", href: "/espace-membre/documents", icon: FileText },
   { name: "Signalements", short: "Signaux", href: "/espace-membre/signalements", icon: AlertTriangle },
@@ -49,12 +50,15 @@ const Navbar = () => {
 
   const planningLink = user && !isCoach ? { name: "Planning", href: "/planning" } : null;
   const adminLinks = isAdmin ? [{ name: "Admin", href: "/admin" }, { name: "Abonnements", href: "/abonnements" }] : [];
+  const scanBadgeLink = (isAdmin || isCoach) ? { name: "Scanner badge", href: "/scan-badge", icon: QrCode } : null;
   const memberLinks = isMembreActif && !isEspaceMembre ? [{ name: "Espace Membre", href: "/espace-membre" }] : [];
   const coachLinks = isCoach && !isEspaceCoach ? [{ name: "Espace Coach", href: "/espace-coach" }] : [];
 
   const filteredPublicLinks = (isEspaceMembre ? publicLinks : publicLinksWithAccueilTarifs).filter((link) => {
     if (isAdmin && link.href === "/") return false;
     if (isCoach && link.href === "/tarifs") return false;
+    // Pour les membres : ne pas afficher Accueil, À propos, Tarifs
+    if (isMembre && (link.href === "/" || link.href === "/#a-propos" || link.href === "/tarifs")) return false;
     return true;
   });
 
@@ -67,6 +71,7 @@ const Navbar = () => {
           ...filteredPublicLinks,
           ...(planningLink && !isEspaceMembre && !isEspaceCoach ? [planningLink] : []),
           ...adminLinks,
+          ...(scanBadgeLink ? [scanBadgeLink] : []),
           ...memberLinks,
           ...coachLinks,
         ];
@@ -79,22 +84,22 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border">
+    <nav className="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border shadow-[0_4px_20px_hsl(0_0%_0%_/_0.15)]">
       <div className="container mx-auto px-4 lg:px-8">
         <div className="flex items-center justify-between h-20">
-          <Link to="/" className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-11 h-11 bg-primary rounded-xl flex items-center justify-center shadow-[0_0_16px_hsl(43,73%,47%,0.3)] transition-all duration-300 group-hover:shadow-[0_0_24px_hsl(43,73%,47%,0.45)] group-hover:scale-105">
               <Dumbbell className="w-6 h-6 text-primary-foreground" />
             </div>
-            <span className="font-display text-2xl font-bold text-foreground">
+            <span className="font-display text-2xl font-bold text-foreground tracking-tight">
               FIT<span className="text-primary">ZONE</span>
             </span>
           </Link>
 
           <div className="hidden md:flex items-center gap-4">
             {navLinks.map((link) => {
-              const Icon = "icon" in link ? link.icon : null;
-              const label = "short" in link ? link.short : link.name;
+              const Icon = "icon" in link ? (link.icon as LucideIcon | undefined) : undefined;
+              const label = ("short" in link ? link.short : link.name) as string;
               const isAPropos = link.href === "/#a-propos";
               return (
                 <Link
@@ -114,13 +119,13 @@ const Navbar = () => {
                         ? () => setIsOpen(false)
                         : undefined
                   }
-                  className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors duration-200 md:gap-2 md:text-base ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors duration-200 md:gap-2 md:text-base pb-0.5 nav-link-underline ${
                     isActive(link.href)
-                      ? "text-primary"
+                      ? "text-primary active-underline"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {Icon && <Icon className="w-4 h-4 shrink-0" />}
+                  {Icon ? <Icon className="w-4 h-4 shrink-0" /> : null}
                   {label}
                 </Link>
               );
@@ -194,7 +199,7 @@ const Navbar = () => {
         <div className="md:hidden bg-card border-t border-border animate-fade-in">
           <div className="container mx-auto px-4 py-6 space-y-4">
             {navLinks.map((link) => {
-              const Icon = "icon" in link ? link.icon : null;
+              const Icon = "icon" in link ? (link.icon as LucideIcon | undefined) : undefined;
               return (
                 <Link
                   key={link.name}
@@ -206,7 +211,7 @@ const Navbar = () => {
                   }`}
                   onClick={() => setIsOpen(false)}
                 >
-                  {Icon && <Icon className="w-4 h-4 shrink-0" />}
+                  {Icon ? <Icon className="w-4 h-4 shrink-0" /> : null}
                   {link.name}
                 </Link>
               );

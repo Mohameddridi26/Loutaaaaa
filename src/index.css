@@ -37,7 +37,12 @@
     --input: 0 0% 18%;
     --ring: 43 73% 47%;
 
-    --radius: 0.5rem;
+    --radius: 0.75rem;
+    --radius-lg: 1rem;
+    --shadow-sm: 0 1px 2px hsl(0 0% 0% / 0.25);
+    --shadow-md: 0 4px 12px hsl(0 0% 0% / 0.35);
+    --shadow-lg: 0 10px 40px hsl(0 0% 0% / 0.4);
+    --shadow-glow: 0 0 30px hsl(43 73% 47% / 0.25);
 
     /* Custom fitness colors */
     --gold: 43 73% 47%;
@@ -131,18 +136,53 @@
 
   /* Hero button styles */
   .btn-primary-glow {
-    @apply relative overflow-hidden bg-primary text-primary-foreground font-semibold px-8 py-4 rounded-md transition-all duration-300;
-    box-shadow: 0 0 20px hsl(43 73% 47% / 0.3);
+    @apply relative overflow-hidden bg-primary text-primary-foreground font-semibold px-8 py-4 rounded-xl transition-all duration-300;
+    box-shadow: 0 0 24px hsl(43 73% 47% / 0.35), var(--shadow-sm);
+  }
+
+  .btn-primary-glow::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      hsl(0 0% 100% / 0.15),
+      transparent
+    );
+    transition: left 0.6s ease;
   }
 
   .btn-primary-glow:hover {
-    box-shadow: 0 0 30px hsl(43 73% 47% / 0.5);
-    transform: translateY(-2px);
+    box-shadow: 0 0 36px hsl(43 73% 47% / 0.5), 0 4px 14px hsl(0 0% 0% / 0.3);
+    transform: translateY(-3px) scale(1.02);
+  }
+
+  .btn-primary-glow:hover::before {
+    left: 100%;
+  }
+
+  .btn-primary-glow:active {
+    transform: translateY(0) scale(1);
   }
 
   /* Glass card effect */
   .glass-card {
-    @apply bg-card/80 backdrop-blur-md border border-border/50 rounded-xl;
+    @apply bg-card/80 backdrop-blur-xl border border-border/60 rounded-2xl;
+    box-shadow: var(--shadow-md);
+  }
+
+  .glass-card:hover {
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* Page/section card with soft glow */
+  .card-elevated {
+    @apply bg-card/90 backdrop-blur-xl border border-border rounded-2xl;
+    box-shadow: var(--shadow-md), 0 0 0 1px hsl(0 0% 100% / 0.02) inset;
   }
 
   /* Section styling */
@@ -160,14 +200,54 @@
     @apply absolute bottom-0 left-0 w-16 h-1 bg-primary rounded-full;
   }
 
+  /* Hero / section slide-up animation */
+  .animate-slide-up {
+    animation: slideUp 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-slide-up-delay-1 { animation-delay: 0.1s; opacity: 0; animation-fill-mode: forwards; animation-name: slideUp; animation-duration: 0.7s; }
+  .animate-slide-up-delay-2 { animation-delay: 0.2s; opacity: 0; animation-fill-mode: forwards; animation-name: slideUp; animation-duration: 0.7s; }
+  .animate-slide-up-delay-3 { animation-delay: 0.3s; opacity: 0; animation-fill-mode: forwards; animation-name: slideUp; animation-duration: 0.7s; }
+
+  @keyframes slideUp {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Staggered hero line reveal */
+  .hero-line-1 { opacity: 0; animation: slideUp 0.8s 0s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-2 { opacity: 0; animation: slideUp 0.8s 0.12s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-3 { opacity: 0; animation: slideUp 0.8s 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-bar { opacity: 0; animation: slideUp 0.6s 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-p { opacity: 0; animation: slideUp 0.7s 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-btns { opacity: 0; animation: slideUp 0.7s 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .hero-line-stats { opacity: 0; animation: slideUp 0.8s 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
   /* Stats card */
   .stat-card {
-    @apply bg-secondary/50 backdrop-blur-sm border border-border rounded-xl p-6 text-center transition-all duration-300 hover:border-primary/50 hover:bg-secondary;
+    @apply bg-secondary/50 backdrop-blur-sm border border-border rounded-2xl p-6 text-center transition-all duration-500 hover:border-primary/40 hover:bg-secondary/80;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .stat-card:hover {
+    box-shadow: var(--shadow-md), 0 0 30px hsl(43 73% 47% / 0.08);
+    transform: translateY(-4px);
   }
 
   /* Course card hover effect */
   .course-card {
-    @apply bg-card border border-border rounded-xl overflow-hidden transition-all duration-500 hover:border-primary/50 hover:shadow-[0_0_30px_hsl(43,73%,47%,0.15)];
+    @apply bg-card border border-border rounded-2xl overflow-hidden transition-all duration-500 hover:border-primary/50;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .course-card:hover {
+    box-shadow: var(--shadow-md), 0 0 30px hsl(43 73% 47% / 0.12);
   }
 
   /* Calendar slot */
@@ -217,6 +297,140 @@
     animation: fadeIn 0.6s ease-out forwards;
   }
 
+  /* Shine / shimmer sweep */
+  .animate-shine {
+    position: relative;
+    overflow: hidden;
+  }
+  .animate-shine::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 50%;
+    height: 100%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      hsl(0 0% 100% / 0.08),
+      transparent
+    );
+    animation: shine 2s ease-in-out infinite;
+  }
+  @keyframes shine {
+    0% { left: -100%; }
+    60%, 100% { left: 200%; }
+  }
+
+  /* Glow pulse (breathing) */
+  .animate-glow-pulse {
+    animation: glowPulse 3s ease-in-out infinite;
+  }
+  @keyframes glowPulse {
+    0%, 100% { box-shadow: 0 0 20px hsl(43 73% 47% / 0.25); }
+    50% { box-shadow: 0 0 40px hsl(43 73% 47% / 0.45); }
+  }
+
+  /* Gradient text animation */
+  .text-gradient-gold-animate {
+    background: linear-gradient(
+      90deg,
+      hsl(43 73% 37%),
+      hsl(43 73% 57%),
+      hsl(43 73% 47%),
+      hsl(43 73% 57%),
+      hsl(43 73% 37%)
+    );
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: gradientShift 4s linear infinite;
+  }
+  @keyframes gradientShift {
+    0% { background-position: 0% center; }
+    100% { background-position: 200% center; }
+  }
+
+  /* Scale in */
+  .animate-scale-in {
+    animation: scaleIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes scaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  /* Fade in up (for sections) */
+  .animate-fade-in-up {
+    animation: fadeInUp 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes fadeInUp {
+    from {
+      opacity: 0;
+      transform: translateY(32px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Stagger delays */
+  .delay-100 { animation-delay: 100ms; }
+  .delay-200 { animation-delay: 200ms; }
+  .delay-300 { animation-delay: 300ms; }
+  .delay-400 { animation-delay: 400ms; }
+  .delay-500 { animation-delay: 500ms; }
+  .delay-700 { animation-delay: 700ms; }
+
+  /* Gradient mesh background */
+  .bg-mesh {
+    background-color: hsl(0 0% 4%);
+    background-image:
+      radial-gradient(at 40% 20%, hsl(43 73% 47% / 0.08) 0px, transparent 50%),
+      radial-gradient(at 80% 0%, hsl(43 73% 47% / 0.05) 0px, transparent 50%),
+      radial-gradient(at 0% 50%, hsl(0 0% 12%) 0px, transparent 50%);
+    background-size: 100% 100%;
+  }
+
+  /* Card hover lift */
+  .card-hover-lift {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.35s ease,
+                border-color 0.35s ease;
+  }
+  .card-hover-lift:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 20px 50px hsl(0 0% 0% / 0.35), 0 0 40px hsl(43 73% 47% / 0.1);
+  }
+
+  /* Nav link underline animation */
+  .nav-link-underline {
+    position: relative;
+  }
+  .nav-link-underline::after {
+    content: '';
+    position: absolute;
+    bottom: -4px;
+    left: 50%;
+    width: 0;
+    height: 2px;
+    background: hsl(43 73% 47%);
+    transition: width 0.3s ease, left 0.3s ease;
+  }
+  .nav-link-underline:hover::after,
+  .nav-link-underline.active-underline::after {
+    width: 100%;
+    left: 0;
+  }
+
   /* High contrast mode */
   .high-contrast {
     --background: 0 0% 0%;
@@ -245,5 +459,14 @@
 
   .bg-gradient-gold {
     background: linear-gradient(135deg, hsl(43 73% 37%) 0%, hsl(43 73% 57%) 100%);
+  }
+
+  /* Very slow zoom on background image */
+  .animate-slow-zoom {
+    animation: slowZoom 25s ease-in-out infinite alternate;
+  }
+  @keyframes slowZoom {
+    from { transform: scale(1); }
+    to { transform: scale(1.06); }
   }
 }

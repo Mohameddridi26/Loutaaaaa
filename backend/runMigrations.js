@@ -39,13 +39,13 @@ async function runMigrations() {
         ['mensuel', 'Cours collectifs inclus'],
         ['mensuel', 'Vestiaires & Douches'],
         ['mensuel', 'Application mobile'],
-        ['trimestriel', 'Tout du forfait Mensuel'],
-        ['trimestriel', '1 séance coaching offerte'],
+        ['trimestriel', 'Tout le forfait Mensuel'],
+        ['trimestriel', '1 séance de coaching offerte'],
         ['trimestriel', 'Programme IA personnalisé'],
         ['trimestriel', 'Accès heures creuses étendu'],
         ['trimestriel', 'Gel d\'abonnement (7 jours)'],
-        ['annuel', 'Tout du forfait Trimestriel'],
-        ['annuel', '4 séances coaching offertes'],
+        ['annuel', 'Tout le forfait Trimestriel'],
+        ['annuel', '4 séances de coaching offertes'],
         ['annuel', 'Accès 24h/24'],
         ['annuel', 'Gel d\'abonnement (30 jours)'],
         ['annuel', 'Invité gratuit 1x/mois'],
@@ -58,6 +58,71 @@ async function runMigrations() {
     }
   } catch (e) {
     console.error('Seed tarifs:', e.message);
+  }
+
+  // Corriger toutes les fautes de caractères (UTF-8) et de grammaire dans tarif_features
+  try {
+    // Mensuel
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Accès illimité à la salle' WHERE tarif_id = 'mensuel' AND (feature LIKE 'Acc%salle%' OR feature LIKE 'AccÃ%')"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Cours collectifs inclus' WHERE tarif_id = 'mensuel' AND feature LIKE 'Cours collectifs%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Vestiaires & Douches' WHERE tarif_id = 'mensuel' AND feature LIKE 'Vestiaires%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Application mobile' WHERE tarif_id = 'mensuel' AND feature LIKE 'Application mobile%'"
+    );
+    // Trimestriel
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Tout le forfait Mensuel' WHERE tarif_id = 'trimestriel' AND feature LIKE '%forfait%Mensuel%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = '1 séance de coaching offerte' WHERE tarif_id = 'trimestriel' AND feature LIKE '%1%coaching%offerte%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Programme IA personnalisé' WHERE tarif_id = 'trimestriel' AND feature LIKE 'Programme IA%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Accès heures creuses étendu' WHERE tarif_id = 'trimestriel' AND feature LIKE '%heures creuses%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Gel d''abonnement (7 jours)' WHERE tarif_id = 'trimestriel' AND feature LIKE 'Gel%7%'"
+    );
+    // Annuel
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Tout le forfait Trimestriel' WHERE tarif_id = 'annuel' AND feature LIKE '%forfait%Trimestriel%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = '4 séances de coaching offertes' WHERE tarif_id = 'annuel' AND feature LIKE '%4%coaching%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Accès 24h/24' WHERE tarif_id = 'annuel' AND (feature LIKE '%24h%' OR feature LIKE 'AccÃ%s 24h%')"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Gel d''abonnement (30 jours)' WHERE tarif_id = 'annuel' AND feature LIKE 'Gel%30%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Invité gratuit 1x/mois' WHERE tarif_id = 'annuel' AND feature LIKE '%Invit%gratuit%'"
+    );
+    await pool.execute(
+      "UPDATE tarif_features SET feature = 'Réduction partenaires' WHERE tarif_id = 'annuel' AND feature LIKE '%partenaires%'"
+    );
+    // Descriptions des tarifs (UTF-8)
+    await pool.execute(
+      "UPDATE tarifs SET description = 'Accès flexible sans engagement' WHERE id = 'mensuel'"
+    );
+    await pool.execute(
+      "UPDATE tarifs SET description = 'L''équilibre parfait' WHERE id = 'trimestriel'"
+    );
+    await pool.execute(
+      "UPDATE tarifs SET description = 'Le meilleur rapport qualité/prix' WHERE id = 'annuel'"
+    );
+    console.log('Migration: tarif_features et tarifs — caractères et grammaire corrigés.');
+  } catch (e) {
+    if (!e.message.includes('Unknown column')) console.error('Migration tarifs text:', e.message);
   }
 
   // Suppression de la table membre_cartes (non utilisée ; paiement via carte_bancaire_test)
@@ -110,6 +175,24 @@ async function runMigrations() {
     if (!e.message.includes('already exists')) console.error('Migration carte_bancaire_test:', e.message);
   }
 
+  // Abonnements : gel (suspension temporaire) Trimestriel / Annuel
+  try {
+    const [cols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'abonnements' AND COLUMN_NAME = 'gel_debut'`
+    );
+    if (cols.length === 0) {
+      await pool.execute(`
+        ALTER TABLE abonnements
+          ADD COLUMN gel_debut DATE NULL AFTER statut,
+          ADD COLUMN gel_fin DATE NULL AFTER gel_debut
+      `);
+      console.log('Migration 002: gel_debut et gel_fin ajoutés à abonnements');
+    }
+  } catch (e) {
+    console.error('Migration gel abonnements:', e.message);
+  }
+
   // Table reports (signalements membre/coach vers admin)
   try {
     await pool.execute(`
@@ -130,6 +213,64 @@ async function runMigrations() {
     `);
   } catch (e) {
     if (!e.message.includes('already exists')) console.error('Migration reports:', e.message);
+  }
+
+  // Table presences (passage en caisse / scan badge)
+  try {
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS presences (
+        id VARCHAR(50) PRIMARY KEY,
+        user_id VARCHAR(50) NOT NULL,
+        scanned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        scanned_by VARCHAR(50) NULL COMMENT 'admin ou coach qui a scanné',
+        INDEX idx_user (user_id),
+        INDEX idx_scanned_at (scanned_at)
+      )
+    `);
+    console.log('Migration: table presences créée.');
+  } catch (e) {
+    if (!e.message.includes('already exists')) console.error('Migration presences:', e.message);
+  }
+
+  // Table email_queue (file d'attente des emails)
+  try {
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS email_queue (
+        id VARCHAR(50) PRIMARY KEY,
+        to_email VARCHAR(255) NOT NULL,
+        subject VARCHAR(500) NOT NULL,
+        html_body TEXT,
+        text_body TEXT,
+        type VARCHAR(50) NOT NULL DEFAULT 'generic',
+        payload JSON NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        sent_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        error_message TEXT NULL,
+        INDEX idx_status (status),
+        INDEX idx_created (created_at)
+      )
+    `);
+    console.log('Migration: table email_queue créée.');
+  } catch (e) {
+    if (!e.message.includes('already exists')) console.error('Migration email_queue:', e.message);
+  }
+
+  // Séances : rappel envoyé (pour éviter doublons dans le cron)
+  try {
+    const [cols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'seances' AND COLUMN_NAME = 'reminder_sent'`
+    );
+    if (cols.length === 0) {
+      await pool.execute(`
+        ALTER TABLE seances
+          ADD COLUMN reminder_sent TINYINT(1) NOT NULL DEFAULT 0
+      `);
+      console.log('Migration: reminder_sent ajouté à seances');
+    }
+  } catch (e) {
+    console.error('Migration reminder_sent:', e.message);
   }
 }
 

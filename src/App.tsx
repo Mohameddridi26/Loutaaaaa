@@ -29,8 +29,10 @@ import LoginPage from "./pages/LoginPage";
 import CoursDescriptionPage from "./pages/CoursDescriptionPage";
 import PaiementAbonnementPage from "./pages/PaiementAbonnementPage";
 import DemandesInscriptionPage from "./pages/DemandesInscriptionPage";
+import ScanBadgePage from "./pages/ScanBadgePage";
 import NotFound from "./pages/NotFound";
 import { NotificationToast } from "./components/NotificationToast";
+import FloatingCoachButton from "./components/FloatingCoachButton";
 
 const queryClient = new QueryClient();
 
@@ -52,6 +54,7 @@ const App = () => (
           <Sonner />
           <BrowserRouter>
           <NotificationToast />
+          <FloatingCoachButton />
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/services" element={<ServicesPage />} />
@@ -143,6 +146,14 @@ const App = () => (
               element={
                 <ProtectedRoute requiredRole="admin">
                   <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/scan-badge"
+              element={
+                <ProtectedRoute allowedRoles={["admin", "coach"]}>
+                  <ScanBadgePage />
                 </ProtectedRoute>
               }
             />

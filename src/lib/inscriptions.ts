@@ -15,6 +15,10 @@ export interface Inscription {
   certificatMedical: boolean;
   assurance: boolean;
   photo: boolean;
+  /** Chemin serveur (ex: /uploads/photos/xxx.jpg) */
+  photoPath?: string | null;
+  certificatMedicalPath?: string | null;
+  assurancePath?: string | null;
   piecesManquantes?: string[];
   /** Type d'abonnement demandé (pour renouvellement/changement) */
   typeAbonnementDemande?: TypeAbonnement;

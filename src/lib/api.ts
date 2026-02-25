@@ -3,10 +3,18 @@
  * Utilise le token JWT stocké dans localStorage pour les requêtes authentifiées.
  */
 
-const BASE_URL =
+export const apiBaseUrl =
   typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL
     ? (import.meta.env.VITE_API_URL as string)
     : "http://localhost:3000";
+
+const BASE_URL = apiBaseUrl;
+
+/** URL absolue pour afficher ou télécharger un document uploadé (ex: /uploads/photos/xxx.jpg) */
+export function getDocumentUrl(path: string | null | undefined): string {
+  if (!path) return "";
+  return path.startsWith("http") ? path : `${apiBaseUrl}${path}`;
+}
 
 const TOKEN_KEY = "fitzone_token";
 

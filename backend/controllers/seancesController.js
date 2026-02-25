@@ -122,8 +122,113 @@ const completeSeance = async (req, res) => {
   }
 };
 
+// Modifier une séance (admin)
+const updateSeance = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { activite, coach_id, salle, date, heure_debut, heure_fin, capacite_max } = req.body;
+
+    const [existing] = await pool.execute('SELECT * FROM seances WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Séance non trouvée'
+      });
+    }
+
+    if (date && isPastDate(date)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Impossible de modifier la séance avec une date dans le passé'
+      });
+    }
+
+    const seance = existing[0];
+    const [existingSeances] = await pool.execute(
+      `SELECT * FROM seances WHERE coach_id = ? AND date = ? AND id != ?`,
+      [coach_id ?? seance.coach_id, date ?? seance.date, id]
+    );
+    const hDebut = heure_debut ?? seance.heure_debut;
+    const hFin = heure_fin ?? seance.heure_fin;
+    for (const s of existingSeances) {
+      if (timeOverlaps(hDebut, hFin, s.heure_debut, s.heure_fin)) {
+        return res.status(400).json({
+          success: false,
+          message: `Conflit : Le coach est déjà assigné à une séance de ${s.heure_debut} à ${s.heure_fin}`
+        });
+      }
+    }
+
+    await pool.execute(
+      `UPDATE seances SET
+        activite = COALESCE(?, activite),
+        coach_id = COALESCE(?, coach_id),
+        salle = COALESCE(?, salle),
+        date = COALESCE(?, date),
+        heure_debut = COALESCE(?, heure_debut),
+        heure_fin = COALESCE(?, heure_fin),
+        capacite_max = COALESCE(?, capacite_max)
+      WHERE id = ?`,
+      [
+        activite ?? null,
+        coach_id ?? null,
+        salle ?? null,
+        date ? formatDate(date) : null,
+        heure_debut ? formatTime(heure_debut) : null,
+        heure_fin ? formatTime(heure_fin) : null,
+        capacite_max ?? null,
+        id
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: 'Séance modifiée avec succès'
+    });
+  } catch (error) {
+    console.error('Erreur updateSeance:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
+// Supprimer une séance (admin) — supprime d'abord les réservations associées
+const deleteSeance = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [existing] = await pool.execute('SELECT * FROM seances WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Séance non trouvée'
+      });
+    }
+
+    await pool.execute('DELETE FROM reservations WHERE seance_id = ?', [id]);
+    await pool.execute('DELETE FROM seances WHERE id = ?', [id]);
+
+    res.json({
+      success: true,
+      message: 'Séance supprimée avec succès'
+    });
+  } catch (error) {
+    console.error('Erreur deleteSeance:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
 module.exports = {
   getAllSeances,
   createSeance,
-  completeSeance
+  completeSeance,
+  updateSeance,
+  deleteSeance
 };

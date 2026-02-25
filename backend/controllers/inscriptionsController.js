@@ -1,6 +1,35 @@
 const pool = require('../config/database');
 const { generateId, formatDate, calculateEndDate } = require('../utils/helpers');
 
+// Documents du membre connecté (inscription validée avec chemins)
+const getMyDocuments = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Non authentifié' });
+    }
+    const [rows] = await pool.execute(
+      `SELECT id, nom, prenom, email, date_soumission, certificat_medical, assurance, photo,
+              photo_path, certificat_medical_path, assurance_path
+       FROM inscriptions
+       WHERE user_id = ? AND statut = 'valide'
+       ORDER BY date_soumission DESC LIMIT 1`,
+      [userId]
+    );
+    if (rows.length === 0) {
+      return res.json({ success: true, inscription: null });
+    }
+    res.json({ success: true, inscription: rows[0] });
+  } catch (error) {
+    console.error('Erreur getMyDocuments:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
 // Obtenir toutes les inscriptions (admin)
 const getAllInscriptions = async (req, res) => {
   try {
@@ -240,6 +269,7 @@ const rejectInscription = async (req, res) => {
 };
 
 module.exports = {
+  getMyDocuments,
   getAllInscriptions,
   createInscription,
   validateInscription,

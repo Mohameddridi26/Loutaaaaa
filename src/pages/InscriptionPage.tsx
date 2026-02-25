@@ -219,7 +219,24 @@ const InscriptionPage = () => {
         }
       }
 
-      // 3. Créer l'inscription (dossier) liée au membre
+      // 3. Upload des documents (photo, certificat, assurance)
+      const formData = new FormData();
+      if (data.photo?.length) formData.append("photo", data.photo[0]);
+      if (data.certificatMedical?.length) formData.append("certificat_medical", data.certificatMedical[0]);
+      if (data.assurance?.length) formData.append("assurance", data.assurance[0]);
+      let photo_path: string | null = null;
+      let certificat_medical_path: string | null = null;
+      let assurance_path: string | null = null;
+      if (formData.has("photo") || formData.has("certificat_medical") || formData.has("assurance")) {
+        const uploadRes = await api.post<{ success: boolean; files?: Record<string, string> }>("/api/upload/inscription", formData);
+        if (uploadRes.success && uploadRes.files) {
+          photo_path = uploadRes.files.photo ?? null;
+          certificat_medical_path = uploadRes.files.certificat_medical ?? null;
+          assurance_path = uploadRes.files.assurance ?? null;
+        }
+      }
+
+      // 4. Créer l'inscription (dossier) liée au membre avec les chemins des documents
       await api.post("/api/inscriptions", {
         user_id: user.id,
         nom: data.nom,
@@ -230,6 +247,9 @@ const InscriptionPage = () => {
         certificat_medical: !!data.certificatMedical?.length,
         assurance: !!data.assurance?.length,
         photo: !!data.photo?.length,
+        photo_path: photo_path ?? undefined,
+        certificat_medical_path: certificat_medical_path ?? undefined,
+        assurance_path: assurance_path ?? undefined,
         type_abonnement_demande: planPourPaiement?.name ?? planSelectionne?.name ?? null,
         methode_paiement: data.methodePaiement,
       });

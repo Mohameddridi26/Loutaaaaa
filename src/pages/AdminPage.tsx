@@ -60,7 +60,7 @@ import {
   validerSeance,
   type ConflitCoach,
 } from "@/lib/seances";
-import { api } from "@/lib/api";
+import { api, getDocumentUrl } from "@/lib/api";
 import { useSeances } from "@/contexts/SeancesContext";
 import { useReservations } from "@/contexts/ReservationsContext";
 import { useInscriptions } from "@/contexts/InscriptionsContext";
@@ -140,6 +140,7 @@ const AdminPage = () => {
   const [coachs, setCoachs] = useState<Coach[]>([]);
   const [coachsLoading, setCoachsLoading] = useState(true);
   const [adminTab, setAdminTab] = useState("validations");
+  const [documentsInscriptionDialog, setDocumentsInscriptionDialog] = useState<Inscription | null>(null);
 
   // Synchroniser l'onglet avec le hash (#signalements, #validations, #planning)
   useEffect(() => {
@@ -644,13 +645,41 @@ const AdminPage = () => {
     }
 
     if (seanceEnEdition) {
-      setSeances((prev) =>
-        prev.map((s) => (s.id === seanceEnEdition.id ? { ...seanceEnEdition, ...nouvelleSeance } : s))
-      );
-      toast({
-        title: "Séance modifiée",
-        description: `La séance de ${coursData[nouvelleSeance.activite].nom} a été modifiée avec succès.`,
-      });
+      const coach = coachs.find((c) => getNomCompletCoach(c) === nouvelleSeance.coach);
+      const coach_id = coach?.id;
+      if (!coach_id) {
+        toast({
+          variant: "destructive",
+          title: "Coach invalide",
+          description: "Veuillez sélectionner un coach.",
+        });
+        return;
+      }
+      try {
+        await api.put(`/api/seances/${seanceEnEdition.id}`, {
+          activite: nouvelleSeance.activite,
+          coach_id,
+          salle: nouvelleSeance.salle,
+          date: nouvelleSeance.date,
+          heure_debut: nouvelleSeance.heureDebut,
+          heure_fin: nouvelleSeance.heureFin,
+          capacite_max: nouvelleSeance.capaciteMax ?? 20,
+        });
+        await refetchSeances();
+        toast({
+          title: "Séance modifiée",
+          description: `La séance de ${coursData[nouvelleSeance.activite].nom} a été modifiée avec succès.`,
+        });
+        fermerDialogSeance();
+      } catch (err: unknown) {
+        const e = err as { message?: string };
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: e?.message ?? "Erreur lors de la modification de la séance.",
+        });
+      }
+      return;
     } else {
       const coach = coachs.find((c) => getNomCompletCoach(c) === nouvelleSeance.coach);
       const coach_id = coach?.id;
@@ -691,12 +720,22 @@ const AdminPage = () => {
     fermerDialogSeance();
   };
 
-  const handleSupprimerSeance = (seance: Seance) => {
-    setSeances((prev) => prev.filter((s) => s.id !== seance.id));
-    toast({
-      title: "Séance supprimée",
-      description: `La séance de ${coursData[seance.activite].nom} a été supprimée.`,
-    });
+  const handleSupprimerSeance = async (seance: Seance) => {
+    try {
+      await api.delete(`/api/seances/${seance.id}`);
+      await refetchSeances();
+      toast({
+        title: "Séance supprimée",
+        description: `La séance de ${coursData[seance.activite].nom} a été supprimée.`,
+      });
+    } catch (err: unknown) {
+      const e = err as { message?: string };
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: e?.message ?? "Impossible de supprimer la séance.",
+      });
+    }
   };
 
   const formatDate = (dateStr: string) =>
@@ -910,26 +949,35 @@ const AdminPage = () => {
                               </Badge>
                             </TableCell>
                             <TableCell className="text-right">
-                              {(inscription.statut === "en_attente_validation" || inscription.statut === "en_attente_pieces") && (
-                                <div className="flex justify-end gap-2">
-                                  <Button
-                                    size="sm"
-                                    className="bg-green-600 hover:bg-green-700"
-                                    onClick={() => handleValider(inscription)}
-                                  >
-                                    <Check className="w-4 h-4 mr-1" />
-                                    Accepter
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    onClick={() => handleRejeter(inscription)}
-                                  >
-                                    <X className="w-4 h-4 mr-1" />
-                                    Refuser
-                                  </Button>
-                                </div>
-                              )}
+                              <div className="flex justify-end gap-2 flex-wrap">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setDocumentsInscriptionDialog(inscription)}
+                                >
+                                  Voir documents
+                                </Button>
+                                {(inscription.statut === "en_attente_validation" || inscription.statut === "en_attente_pieces") && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      className="bg-green-600 hover:bg-green-700"
+                                      onClick={() => handleValider(inscription)}
+                                    >
+                                      <Check className="w-4 h-4 mr-1" />
+                                      Accepter
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      onClick={() => handleRejeter(inscription)}
+                                    >
+                                      <X className="w-4 h-4 mr-1" />
+                                      Refuser
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1888,6 +1936,59 @@ const AdminPage = () => {
                   Envoyer la réponse
                 </Button>
               </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Dialog: Voir documents / images du membre */}
+          <Dialog open={!!documentsInscriptionDialog} onOpenChange={(open) => !open && setDocumentsInscriptionDialog(null)}>
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Documents du membre</DialogTitle>
+                <DialogDescription>
+                  {documentsInscriptionDialog && (
+                    <span>{documentsInscriptionDialog.prenom} {documentsInscriptionDialog.nom} – {documentsInscriptionDialog.email}</span>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              {documentsInscriptionDialog && (
+                <div className="space-y-6">
+                  {[
+                    { label: "Photo d'identité", path: documentsInscriptionDialog.photoPath, isImage: true },
+                    { label: "Certificat médical", path: documentsInscriptionDialog.certificatMedicalPath, isImage: /\.(jpe?g|png|gif|webp)$/i.test(documentsInscriptionDialog.certificatMedicalPath || "") },
+                    { label: "Assurance", path: documentsInscriptionDialog.assurancePath, isImage: documentsInscriptionDialog.assurancePath ? /\.(jpe?g|png|gif|webp)$/i.test(documentsInscriptionDialog.assurancePath) : false },
+                  ].map(({ label, path, isImage }) => {
+                    const url = path ? getDocumentUrl(path) : null;
+                    return (
+                      <div key={label} className="space-y-2">
+                        <p className="font-medium">{label}</p>
+                        {url ? (
+                          <div className="rounded-lg border border-border overflow-hidden bg-muted/30">
+                            {isImage ? (
+                              <a href={url} target="_blank" rel="noopener noreferrer" className="block">
+                                <img src={url} alt={label} className="w-full max-h-64 object-contain" />
+                              </a>
+                            ) : (
+                              <div className="p-4 flex items-center justify-between">
+                                <span className="text-sm text-muted-foreground">Document (PDF ou image)</span>
+                                <Button variant="outline" size="sm" asChild>
+                                  <a href={url} target="_blank" rel="noopener noreferrer">Ouvrir</a>
+                                </Button>
+                              </div>
+                            )}
+                            <div className="px-3 py-2 border-t border-border">
+                              <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">
+                                Voir / Télécharger
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">Non fourni</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </DialogContent>
           </Dialog>
         </div>

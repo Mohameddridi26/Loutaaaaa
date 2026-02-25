@@ -1,0 +1,76 @@
+/**
+ * Appels à l'API Google Gemini (gratuite avec quota).
+ * Clé gratuite : https://aistudio.google.com/app/apikey
+ */
+
+const getModel = () => process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+async function callGemini({ systemInstruction, contents, maxOutputTokens = 1500, temperature = 0.7 }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return { ok: false, error: 'GEMINI_API_KEY non configurée' };
+  const model = getModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+  // Anciens modèles sans systemInstruction : on l'ajoute au premier message
+  const legacyModels = ['gemini-pro', 'gemini-1.5-flash', 'gemini-1.5-pro'];
+  let finalContents = contents && contents.length ? [...contents] : [];
+  if (systemInstruction && legacyModels.includes(model) && finalContents.length > 0) {
+    const first = finalContents[0];
+    if (first.role === 'user' && first.parts?.[0]?.text) {
+      finalContents[0] = { ...first, parts: [{ text: `${systemInstruction}\n\n---\n\n${first.parts[0].text}` }] };
+    }
+  }
+
+  const body = {
+    systemInstruction: systemInstruction && !legacyModels.includes(model) ? { parts: [{ text: systemInstruction }] } : undefined,
+    contents: finalContents,
+    generationConfig: {
+      temperature,
+      maxOutputTokens,
+    },
+  };
+
+  const res = await fetch(`${url}?key=${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    console.error('Gemini API error:', res.status, errText);
+    return { ok: false, error: errText };
+  }
+
+  const data = await res.json();
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.[0]?.text?.trim();
+  if (!text) {
+    const reason = candidate?.finishReason || data.promptFeedback?.blockReason || 'Réponse vide';
+    console.error('Gemini réponse vide:', reason, JSON.stringify(data).slice(0, 200));
+    return { ok: false, error: reason };
+  }
+  return { ok: true, text };
+}
+
+/**
+ * Chat conversationnel : envoie l'historique + dernier message, retourne la réponse.
+ * messages = [{ role: 'user'|'assistant', content: string }]
+ */
+async function chat(systemInstruction, messages) {
+  const contents = messages.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }));
+  return callGemini({ systemInstruction, contents });
+}
+
+/**
+ * Une seule requête (prompt) et récupère le texte.
+ */
+async function generate(systemInstruction, userPrompt) {
+  const contents = [{ role: 'user', parts: [{ text: userPrompt }] }];
+  return callGemini({ systemInstruction, contents, maxOutputTokens: 2000 });
+}
+
+module.exports = { callGemini, chat, generate };

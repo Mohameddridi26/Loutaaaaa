@@ -4,11 +4,13 @@ import { useAuth, type UserRole } from "@/contexts/AuthContext";
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requiredRole?: UserRole;
+  /** Accès si le rôle de l'utilisateur est dans la liste (ex. admin ou coach pour la page scanner) */
+  allowedRoles?: UserRole[];
   requireAuth?: boolean;
   blockAdmin?: boolean; // Empêche les admins d'accéder à la page
 }
 
-const ProtectedRoute = ({ children, requiredRole, requireAuth, blockAdmin }: ProtectedRouteProps) => {
+const ProtectedRoute = ({ children, requiredRole, allowedRoles, requireAuth, blockAdmin }: ProtectedRouteProps) => {
   const { user, isLoading, isAdmin, isMembreActif } = useAuth();
   const location = useLocation();
 
@@ -36,12 +38,20 @@ const ProtectedRoute = ({ children, requiredRole, requireAuth, blockAdmin }: Pro
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Si requiredRole est défini et qu'il n'y a pas d'utilisateur, rediriger vers login
-  if (requiredRole && !user) {
+  // Si requiredRole ou allowedRoles est défini et qu'il n'y a pas d'utilisateur, rediriger vers login
+  if ((requiredRole || (allowedRoles && allowedRoles.length > 0)) && !user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (requireAuth) {
+    return <>{children}</>;
+  }
+
+  // allowedRoles : accès si user.role est dans la liste
+  if (allowedRoles && allowedRoles.length > 0) {
+    if (!allowedRoles.includes(user.role)) {
+      return <Navigate to="/" replace />;
+    }
     return <>{children}</>;
   }
 

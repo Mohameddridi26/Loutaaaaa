@@ -5,11 +5,21 @@ const generateId = (prefix = '') => {
   return prefix ? `${prefix}-${timestamp}-${random}` : `${timestamp}-${random}`;
 };
 
-// Formater une date pour MySQL (YYYY-MM-DD)
+// Formater une date pour MySQL (YYYY-MM-DD). Extrait le jour civil sans conversion fuseau (évite 26 → 25).
 const formatDate = (date) => {
-  if (!date) return null;
+  if (date == null) return null;
+  const s = String(date).trim();
+  // Chaîne type "2025-02-26" ou "2025-02-26T00:00:00" ou "2025-02-26T00:00:00.000Z" → garder 2025-02-26
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
   const d = new Date(date);
-  return d.toISOString().split('T')[0];
+  if (isNaN(d.getTime())) return null;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 };
 
 // Formater une heure pour MySQL (HH:MM:SS)
@@ -42,13 +52,13 @@ const calculateEndDate = (startDate, type) => {
   return formatDate(end);
 };
 
-// Vérifier si une date est dans le passé
+// Vérifier si une date est dans le passé (comparaison des jours civils, sans fuseau)
 const isPastDate = (date) => {
+  const dateStr = formatDate(date);
+  if (!dateStr) return true;
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const checkDate = new Date(date);
-  checkDate.setHours(0, 0, 0, 0);
-  return checkDate < today;
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  return dateStr < todayStr;
 };
 
 // Vérifier si deux créneaux horaires se chevauchent

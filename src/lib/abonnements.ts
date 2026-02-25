@@ -31,6 +31,11 @@ export interface Abonnement {
   dateFin: string;
   statut: StatutAbonnement;
   renouvellementAuto: boolean;
+  /** Période de gel (suspension) — Trimestriel / Annuel uniquement */
+  gelDebut?: string | null;
+  gelFin?: string | null;
+  /** Type de paiement (carte_bancaire, especes, virement, cheque) */
+  methodePaiement?: string | null;
 }
 
 const addDays = (dateStr: string, days: number) => {

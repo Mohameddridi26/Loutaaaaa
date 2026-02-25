@@ -8,7 +8,10 @@ const getAllAbonnements = async (req, res) => {
       SELECT a.*, 
         CONCAT(u.prenom, ' ', u.nom) as membre_nom,
         u.email as membre_email,
-        u.telephone as membre_tel
+        u.telephone as membre_tel,
+        (SELECT i.methode_paiement FROM inscriptions i 
+         WHERE i.user_id = a.user_id AND i.statut = 'valide' 
+         ORDER BY i.date_soumission DESC LIMIT 1) as methode_paiement
       FROM abonnements a
       JOIN users u ON a.user_id = u.id
       ORDER BY a.created_at DESC
@@ -129,6 +132,14 @@ const updateAbonnement = async (req, res) => {
       });
     }
 
+    const abonnement = abonnements[0];
+    if (statut === 'suspendu' && abonnement.type === 'Mensuel') {
+      return res.status(400).json({
+        success: false,
+        message: 'La suspension n\'est pas autorisée pour les abonnements Mensuel. Utilisez le gel pour les forfaits Trimestriel et Annuel.'
+      });
+    }
+
     if (statut) {
       await pool.execute(
         'UPDATE abonnements SET statut = ? WHERE id = ?',
@@ -142,6 +153,164 @@ const updateAbonnement = async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur updateAbonnement:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
+// Mettre un abonnement en gel (suspension temporaire) — Trimestriel et Annuel uniquement
+const startGel = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { date_debut_gel, date_fin_gel } = req.body;
+
+    if (!date_debut_gel || !date_fin_gel) {
+      return res.status(400).json({
+        success: false,
+        message: 'Les dates de début et fin du gel sont requises'
+      });
+    }
+
+    const [abonnements] = await pool.execute(
+      'SELECT * FROM abonnements WHERE id = ?',
+      [id]
+    );
+
+    if (abonnements.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Abonnement non trouvé'
+      });
+    }
+
+    const abonnement = abonnements[0];
+    const type = abonnement.type;
+
+    if (type !== 'Trimestriel' && type !== 'Annuel') {
+      return res.status(400).json({
+        success: false,
+        message: 'Le gel est autorisé uniquement pour les forfaits Trimestriel et Annuel'
+      });
+    }
+
+    if (abonnement.statut === 'suspendu' && abonnement.gel_debut && abonnement.gel_fin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cet abonnement est déjà en gel'
+      });
+    }
+
+    const debutGel = new Date(date_debut_gel);
+    const finGel = new Date(date_fin_gel);
+    if (finGel <= debutGel) {
+      return res.status(400).json({
+        success: false,
+        message: 'La date de fin du gel doit être après la date de début'
+      });
+    }
+
+    const joursGel = Math.ceil((finGel - debutGel) / (1000 * 60 * 60 * 24));
+    const dateFinActuelle = new Date(abonnement.date_fin);
+    dateFinActuelle.setDate(dateFinActuelle.getDate() + joursGel);
+    const nouvelleDateFin = formatDate(dateFinActuelle);
+
+    await pool.execute(
+      `UPDATE abonnements 
+       SET gel_debut = ?, gel_fin = ?, date_fin = ?, statut = 'suspendu'
+       WHERE id = ?`,
+      [date_debut_gel, date_fin_gel, nouvelleDateFin, id]
+    );
+
+    res.json({
+      success: true,
+      message: `Gel enregistré du ${date_debut_gel} au ${date_fin_gel}. La fin d'abonnement a été reportée de ${joursGel} jour(s).`,
+      joursGel,
+      nouvelleDateFin
+    });
+  } catch (error) {
+    console.error('Erreur startGel:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
+// Terminer le gel et reprendre l'abonnement
+const endGel = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [abonnements] = await pool.execute(
+      'SELECT * FROM abonnements WHERE id = ?',
+      [id]
+    );
+
+    if (abonnements.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Abonnement non trouvé'
+      });
+    }
+
+    const abonnement = abonnements[0];
+    if (abonnement.statut !== 'suspendu' || !abonnement.gel_debut || !abonnement.gel_fin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cet abonnement n\'est pas en gel'
+      });
+    }
+
+    await pool.execute(
+      `UPDATE abonnements 
+       SET gel_debut = NULL, gel_fin = NULL, statut = 'actif'
+       WHERE id = ?`,
+      [id]
+    );
+
+    res.json({
+      success: true,
+      message: 'Gel terminé, abonnement actif'
+    });
+  } catch (error) {
+    console.error('Erreur endGel:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+};
+
+// Supprimer définitivement un abonnement (admin)
+const deleteAbonnement = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [abonnements] = await pool.execute(
+      'SELECT * FROM abonnements WHERE id = ?',
+      [id]
+    );
+
+    if (abonnements.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Abonnement non trouvé'
+      });
+    }
+
+    await pool.execute('DELETE FROM abonnements WHERE id = ?', [id]);
+
+    res.json({
+      success: true,
+      message: 'Abonnement supprimé. Le membre n\'a plus cet abonnement.'
+    });
+  } catch (error) {
+    console.error('Erreur deleteAbonnement:', error);
     res.status(500).json({
       success: false,
       message: 'Erreur serveur',
@@ -197,5 +366,8 @@ module.exports = {
   getAbonnementByUserId,
   createAbonnement,
   updateAbonnement,
+  deleteAbonnement,
+  startGel,
+  endGel,
   renewAbonnement
 };

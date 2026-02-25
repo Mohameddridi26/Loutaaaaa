@@ -71,15 +71,15 @@ const LoginPage = () => {
       <Navbar />
       <main className="pt-24 pb-20">
         <div className="container mx-auto px-4 flex justify-center">
-          <div className="glass-card p-8 max-w-md w-full">
-            <div className="text-center mb-8">
-              <div className="w-16 h-16 bg-primary rounded-xl flex items-center justify-center mx-auto mb-4">
-                <Dumbbell className="w-8 h-8 text-primary-foreground" />
+          <div className="glass-card p-10 max-w-md w-full shadow-xl">
+            <div className="text-center mb-10">
+              <div className="w-20 h-20 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-5 shadow-[0_0_28px_hsl(43,73%,47%,0.25)]">
+                <Dumbbell className="w-10 h-10 text-primary-foreground" />
               </div>
-              <h1 className="font-display text-2xl font-bold">
+              <h1 className="font-display text-3xl font-bold tracking-tight">
                 Connexion à <span className="text-gradient-gold">FITZONE</span>
               </h1>
-              <p className="text-muted-foreground mt-2 text-sm">
+              <p className="text-muted-foreground mt-3 text-sm">
                 Accédez à votre espace membre ou administration
               </p>
             </div>
@@ -117,7 +117,7 @@ const LoginPage = () => {
               </Button>
             </form>
 
-            <div className="mt-6 p-4 bg-secondary/50 rounded-lg">
+            <div className="mt-8 p-5 bg-secondary/50 rounded-2xl border border-border/50">
               <p className="text-xs font-semibold text-muted-foreground mb-2">
                 Comptes de test (base de données)
               </p>

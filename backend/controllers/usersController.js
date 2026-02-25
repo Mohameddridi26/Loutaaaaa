@@ -23,6 +23,46 @@ const getAllUsers = async (req, res) => {
   }
 };
 
+// Payload pour le badge QR (membre uniquement) — utilisé par l'app pour afficher le QR
+const getMyBadgePayload = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const [users] = await pool.execute(
+      'SELECT id, nom, prenom, numero_membre, statut_membre FROM users WHERE id = ? AND role = ?',
+      [userId, 'membre']
+    );
+    if (users.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: 'Réservé aux membres',
+      });
+    }
+    const u = users[0];
+    if (u.statut_membre !== 'ACTIF') {
+      return res.status(403).json({
+        success: false,
+        message: 'Compte membre non actif',
+      });
+    }
+    res.json({
+      success: true,
+      payload: {
+        userId: u.id,
+        numeroMembre: u.numero_membre || '',
+        nom: u.nom || '',
+        prenom: u.prenom || '',
+      },
+    });
+  } catch (error) {
+    console.error('Erreur getMyBadgePayload:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message,
+    });
+  }
+};
+
 // Obtenir un utilisateur par ID
 const getUserById = async (req, res) => {
   try {
@@ -136,5 +176,6 @@ module.exports = {
   getAllUsers,
   getUserById,
   updateUser,
-  deleteUser
+  deleteUser,
+  getMyBadgePayload,
 };

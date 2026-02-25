@@ -1,5 +1,5 @@
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Clock, Zap, User, MapPin, Check } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -40,45 +40,6 @@ const CoursDescriptionPage = () => {
               <p className="text-muted-foreground text-lg leading-relaxed">
                 {sport.description}
               </p>
-
-              <div className="grid sm:grid-cols-2 gap-4 py-6 border-y border-border">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
-                    <Clock className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Durée</p>
-                    <p className="font-semibold">{sport.duree}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
-                    <Zap className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Intensité</p>
-                    <p className="font-semibold">{sport.intensite}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
-                    <User className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Coach</p>
-                    <p className="font-semibold">{sport.coach}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
-                    <MapPin className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Salle</p>
-                    <p className="font-semibold">{sport.salle}</p>
-                  </div>
-                </div>
-              </div>
 
               <div>
                 <h2 className="font-display text-xl font-bold mb-4">Avantages</h2>

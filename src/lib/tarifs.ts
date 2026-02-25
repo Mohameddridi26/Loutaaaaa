@@ -32,8 +32,8 @@ export const plansTarifsMock: PlanTarif[] = [
     period: "/3 mois",
     description: "L'équilibre parfait",
     features: [
-      "Tout du forfait Mensuel",
-      "1 séance coaching offerte",
+      "Tout le forfait Mensuel",
+      "1 séance de coaching offerte",
       "Programme IA personnalisé",
       "Accès heures creuses étendu",
       "Gel d'abonnement (7 jours)",
@@ -48,8 +48,8 @@ export const plansTarifsMock: PlanTarif[] = [
     period: "/an",
     description: "Le meilleur rapport qualité/prix",
     features: [
-      "Tout du forfait Trimestriel",
-      "4 séances coaching offertes",
+      "Tout le forfait Trimestriel",
+      "4 séances de coaching offertes",
       "Accès 24h/24",
       "Gel d'abonnement (30 jours)",
       "Invité gratuit 1x/mois",
