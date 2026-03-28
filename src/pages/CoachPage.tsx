@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   Calendar,
@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { api, getDocumentUrl } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSeances } from "@/contexts/SeancesContext";
 import { useReservations } from "@/contexts/ReservationsContext";
@@ -40,6 +41,8 @@ import { typesReportConfig, statutReportConfig, type TypeReport } from "@/lib/re
 import { Textarea } from "@/components/ui/textarea";
 const COACH_TABS = ["profil", "seances", "signalements"] as const;
 type CoachTab = (typeof COACH_TABS)[number];
+const CIN_REGEX = /^(044|099|144|188)\d{5}$/;
+const TELEPHONE_REGEX = /^[9524]\d{7}$/;
 
 const CoachPage = () => {
   const { tab: tabParam } = useParams<{ tab?: string }>();
@@ -71,6 +74,10 @@ const CoachPage = () => {
     telephone: user?.telephone || "",
     cin: user?.cin || "",
   });
+  const [profilePhotoFile, setProfilePhotoFile] = useState<File | null>(null);
+  const [profilePhotoPreview, setProfilePhotoPreview] = useState<string | null>(null);
+  const [profilePhotoRemoved, setProfilePhotoRemoved] = useState(false);
+  const profilePhotoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (user) {
@@ -143,8 +150,18 @@ const CoachPage = () => {
           {/* Header */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center font-display text-2xl font-bold text-primary">
-                {user?.prenom.charAt(0)}{user?.nom.charAt(0)}
+              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center font-display text-2xl font-bold text-primary overflow-hidden">
+                {user?.profile_photo_path ? (
+                  <img
+                    src={getDocumentUrl(user.profile_photo_path)}
+                    alt="Photo de profil"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <>
+                    {user?.prenom.charAt(0)}{user?.nom.charAt(0)}
+                  </>
+                )}
               </div>
               <div>
                 <p className="text-primary uppercase tracking-widest text-sm font-semibold">
@@ -180,6 +197,15 @@ const CoachPage = () => {
                       <CardDescription>Informations personnelles</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
+                      {user?.profile_photo_path && (
+                        <div className="flex justify-center pb-2">
+                          <img
+                            src={getDocumentUrl(user.profile_photo_path)}
+                            alt="Photo de profil"
+                            className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                          />
+                        </div>
+                      )}
                       <p><span className="text-muted-foreground">Nom:</span> {user?.nom} {user?.prenom}</p>
                       <p><span className="text-muted-foreground">Email:</span> {user?.email}</p>
                       <p><span className="text-muted-foreground">Téléphone:</span> {user?.telephone || "Non renseigné"}</p>
@@ -203,6 +229,9 @@ const CoachPage = () => {
                             telephone: user?.telephone || "",
                             cin: user?.cin || "",
                           });
+                          setProfilePhotoFile(null);
+                          setProfilePhotoPreview(null);
+                          setProfilePhotoRemoved(false);
                           setEditProfilDialogOpen(true);
                         }}
                       >
@@ -393,6 +422,74 @@ const CoachPage = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-3 p-4 rounded-lg bg-secondary/30 border border-border">
+              <Label className="text-base font-semibold">Photo de profil</Label>
+              <div className="flex flex-col items-center gap-4">
+                {profilePhotoPreview ? (
+                  <img
+                    src={profilePhotoPreview}
+                    alt="Aperçu photo de profil"
+                    className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                  />
+                ) : user?.profile_photo_path ? (
+                  <img
+                    src={getDocumentUrl(user.profile_photo_path)}
+                    alt="Photo de profil actuelle"
+                    className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                  />
+                ) : (
+                  <div className="w-24 h-24 rounded-full bg-muted border-2 border-dashed border-border flex items-center justify-center">
+                    <span className="text-muted-foreground text-sm">Pas de photo</span>
+                  </div>
+                )}
+                <input
+                  ref={profilePhotoInputRef}
+                  id="coach-profile-photo-change"
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setProfilePhotoFile(file);
+                      setProfilePhotoRemoved(false);
+                      const reader = new FileReader();
+                      reader.onload = (evt) => {
+                        setProfilePhotoPreview(typeof evt.target?.result === "string" ? evt.target.result : null);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                >
+                  Changer la photo
+                </Button>
+                {(profilePhotoPreview || user?.profile_photo_path) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => {
+                      setProfilePhotoFile(null);
+                      setProfilePhotoPreview(null);
+                      setProfilePhotoRemoved(true);
+                      if (profilePhotoInputRef.current) {
+                        profilePhotoInputRef.current.value = "";
+                      }
+                    }}
+                  >
+                    Supprimer la photo
+                  </Button>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="nom">Nom</Label>
@@ -429,7 +526,15 @@ const CoachPage = () => {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditProfilDialogOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditProfilDialogOpen(false);
+                setProfilePhotoFile(null);
+                setProfilePhotoPreview(null);
+                setProfilePhotoRemoved(false);
+              }}
+            >
               Annuler
             </Button>
             <Button
@@ -442,11 +547,47 @@ const CoachPage = () => {
                   });
                   return;
                 }
+
+                const normalizedCin = String(profilModifie.cin ?? "").replace(/\D/g, "");
+                const normalizedTelephone = String(profilModifie.telephone ?? "").replace(/\D/g, "");
+
+                if (!TELEPHONE_REGEX.test(normalizedTelephone)) {
+                  toast({
+                    variant: "destructive",
+                    title: "Téléphone invalide",
+                    description: "Le téléphone doit contenir 8 chiffres et commencer par 9, 5, 2 ou 4.",
+                  });
+                  return;
+                }
+
+                if (!CIN_REGEX.test(normalizedCin)) {
+                  toast({
+                    variant: "destructive",
+                    title: "CIN invalide",
+                    description: "Le CIN doit contenir 8 chiffres et commencer par 099, 188, 144 ou 044.",
+                  });
+                  return;
+                }
+
+                let profilePhotoPath: string | undefined;
+                if (profilePhotoFile) {
+                  const formData = new FormData();
+                  formData.append("profile_photo", profilePhotoFile);
+                  const uploadRes = await api.post<{ success: boolean; files?: Record<string, string> }>(
+                    "/api/upload/inscription",
+                    formData
+                  );
+                  if (uploadRes.success && uploadRes.files?.profile_photo) {
+                    profilePhotoPath = uploadRes.files.profile_photo;
+                  }
+                }
+
                 const result = await updateProfile(user.id, {
                   nom: profilModifie.nom,
                   prenom: profilModifie.prenom,
-                  telephone: profilModifie.telephone,
-                  cin: profilModifie.cin,
+                  telephone: normalizedTelephone,
+                  cin: normalizedCin,
+                  profile_photo_path: profilePhotoRemoved ? null : profilePhotoPath,
                 });
                 if (result.success) {
                   toast({
@@ -454,6 +595,9 @@ const CoachPage = () => {
                     description: "Vos informations ont été mises à jour avec succès.",
                   });
                   setEditProfilDialogOpen(false);
+                  setProfilePhotoFile(null);
+                  setProfilePhotoPreview(null);
+                  setProfilePhotoRemoved(false);
                 } else {
                   toast({
                     variant: "destructive",

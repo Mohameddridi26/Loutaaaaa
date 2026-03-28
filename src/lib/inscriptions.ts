@@ -17,6 +17,8 @@ export interface Inscription {
   photo: boolean;
   /** Chemin serveur (ex: /uploads/photos/xxx.jpg) */
   photoPath?: string | null;
+  /** Photo de profil du compte user lié (table users.profile_photo_path) */
+  userProfilePhotoPath?: string | null;
   certificatMedicalPath?: string | null;
   assurancePath?: string | null;
   piecesManquantes?: string[];

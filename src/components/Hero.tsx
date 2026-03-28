@@ -1,11 +1,52 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Facebook, Instagram, Youtube, Calendar, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { api } from "@/lib/api";
 import heroImage from "@/assets/hero-gym.jpg";
+
+interface HomeStats {
+  membresActifs: number;
+  coachesExperts: number;
+  coursSemaine: number;
+}
 
 const Hero = () => {
   const { isAuthenticated, isMembreActif } = useAuth();
+  const [stats, setStats] = useState<HomeStats>({
+    membresActifs: 0,
+    coachesExperts: 0,
+    coursSemaine: 0,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchStats = async () => {
+      try {
+        const response = await api.get<{ stats?: Partial<HomeStats> }>("/api/users/public-stats");
+        if (!cancelled && response.success && response.stats) {
+          setStats({
+            membresActifs: Number(response.stats.membresActifs ?? 0),
+            coachesExperts: Number(response.stats.coachesExperts ?? 0),
+            coursSemaine: Number(response.stats.coursSemaine ?? 0),
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setStats({ membresActifs: 0, coachesExperts: 0, coursSemaine: 0 });
+        }
+      }
+    };
+
+    fetchStats();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const formatCount = (value: number) => `${value}+`;
+
   return (
     <section id="accueil" className="relative min-h-screen flex items-center pt-20 overflow-hidden">
       {/* Gradient mesh accent */}
@@ -103,15 +144,15 @@ const Hero = () => {
             {/* Stats */}
             <div className="grid grid-cols-3 gap-4 pt-8 border-t border-border/50 hero-line-stats">
               <div className="stat-card">
-                <p className="font-display text-3xl md:text-4xl font-bold text-primary">500+</p>
+                <p className="font-display text-3xl md:text-4xl font-bold text-primary">{formatCount(stats.membresActifs)}</p>
                 <p className="text-muted-foreground text-sm mt-1">Membres Actifs</p>
               </div>
               <div className="stat-card">
-                <p className="font-display text-3xl md:text-4xl font-bold text-primary">15+</p>
+                <p className="font-display text-3xl md:text-4xl font-bold text-primary">{formatCount(stats.coachesExperts)}</p>
                 <p className="text-muted-foreground text-sm mt-1">Coachs Experts</p>
               </div>
               <div className="stat-card">
-                <p className="font-display text-3xl md:text-4xl font-bold text-primary">50+</p>
+                <p className="font-display text-3xl md:text-4xl font-bold text-primary">{formatCount(stats.coursSemaine)}</p>
                 <p className="text-muted-foreground text-sm mt-1">Cours/Semaine</p>
               </div>
             </div>

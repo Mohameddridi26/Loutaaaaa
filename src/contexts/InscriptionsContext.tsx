@@ -34,6 +34,7 @@ function mapApiToInscription(i: Record<string, unknown>): Inscription {
     assurance: Boolean(i.assurance),
     photo: Boolean(i.photo),
     photoPath: i.photo_path != null ? String(i.photo_path) : null,
+    userProfilePhotoPath: i.user_profile_photo_path != null ? String(i.user_profile_photo_path) : null,
     certificatMedicalPath: i.certificat_medical_path != null ? String(i.certificat_medical_path) : null,
     assurancePath: i.assurance_path != null ? String(i.assurance_path) : null,
     piecesManquantes: Array.isArray(i.piecesManquantes) ? (i.piecesManquantes as string[]) : [],

@@ -57,6 +57,8 @@ import { Progress } from "@/components/ui/progress";
 
 const VALID_TABS = ["profil", "abonnement", "coach-ia", "reservations", "documents", "signalements"] as const;
 type TabValue = (typeof VALID_TABS)[number];
+const CIN_REGEX = /^(044|099|144|188)\d{5}$/;
+const TELEPHONE_REGEX = /^[9524]\d{7}$/;
 
 const UserPage = () => {
   const { tab: tabParam } = useParams<{ tab?: string }>();
@@ -64,7 +66,7 @@ const UserPage = () => {
   const location = useLocation();
   const currentTab: TabValue = (tabParam && VALID_TABS.includes(tabParam as TabValue)) ? (tabParam as TabValue) : "profil";
 
-  const { user } = useAuth();
+  const { user, updateProfile } = useAuth();
   const { getReservationsMembre, annulerReservationApi, refetch: refetchReservations } = useReservations();
   const { refetch: refetchSeances } = useSeances();
   const { getReportsAuteur, ajouterReport, supprimerReportApi, refetch: refetchReports } = useReports();
@@ -82,6 +84,8 @@ const UserPage = () => {
     dateFin: string;
     prix: number;
     statut: string;
+    gelDebut?: string | null;
+    gelFin?: string | null;
     id: string;
   } | null>(null);
   const fetchAbonnementMembre = useCallback(() => {
@@ -115,6 +119,8 @@ const UserPage = () => {
           dateFin: String(a.date_fin ?? "").slice(0, 10),
           prix: Number(a.tarif_price ?? a.prix ?? 0),
           statut: (a.statut as string) ?? "actif",
+          gelDebut: a.gel_debut ? String(a.gel_debut).slice(0, 10) : null,
+          gelFin: a.gel_fin ? String(a.gel_fin).slice(0, 10) : null,
         });
       })
       .catch(() => setAbonnementMembreApi(null));
@@ -271,6 +277,10 @@ const UserPage = () => {
     telephone: user?.telephone || "",
     cin: user?.cin || "",
   });
+  const [profilePhotoFile, setProfilePhotoFile] = useState<File | null>(null);
+  const [profilePhotoPreview, setProfilePhotoPreview] = useState<string | null>(null);
+  const [profilePhotoRemoved, setProfilePhotoRemoved] = useState(false);
+  const profilePhotoInputRef = useRef<HTMLInputElement>(null);
   
   // États pour le changement d'abonnement
   const [abonnementDialogOpen, setAbonnementDialogOpen] = useState(false);
@@ -354,8 +364,18 @@ const UserPage = () => {
           {/* En-tête Espace Membre (contenu principal) */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center font-display text-2xl font-bold text-primary">
-                {user?.prenom?.charAt(0)}{user?.nom?.charAt(0)}
+              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center font-display text-2xl font-bold text-primary overflow-hidden">
+                {user?.profile_photo_path ? (
+                  <img
+                    src={getDocumentUrl(user.profile_photo_path)}
+                    alt="Profile"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <>
+                    {user?.prenom?.charAt(0)}{user?.nom?.charAt(0)}
+                  </>
+                )}
               </div>
               <div>
                 <p className="text-primary uppercase tracking-widest text-sm font-semibold">
@@ -396,7 +416,16 @@ const UserPage = () => {
                       <CardTitle className="text-base">Identité</CardTitle>
                       <CardDescription>Informations personnelles</CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-2">
+                    <CardContent className="space-y-4">
+                      {user?.profile_photo_path && (
+                        <div className="flex justify-center">
+                          <img
+                            src={getDocumentUrl(user.profile_photo_path)}
+                            alt="Photo de profil"
+                            className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                          />
+                        </div>
+                      )}
                       <p><span className="text-muted-foreground">Nom:</span> {user?.nom} {user?.prenom}</p>
                       <p><span className="text-muted-foreground">Email:</span> {user?.email}</p>
                       <p><span className="text-muted-foreground">Téléphone:</span> {user?.telephone || "Non renseigné"}</p>
@@ -412,7 +441,11 @@ const UserPage = () => {
                     <CardContent>
                       <p className="text-sm text-muted-foreground mb-4">
                         {user && abonnementMembre ? (
-                          <>Vous êtes membre depuis {formatDate(abonnementMembre.dateDebut)}. Votre abonnement actuel est actif jusqu'au {formatDate(abonnementMembre.dateFin)}.</>
+                          abonnementMembre.statut === "suspendu" ? (
+                            <>Votre abonnement est actuellement en gel administré. Il reprendra automatiquement à la fin de la période de gel.</>
+                          ) : (
+                            <>Vous êtes membre depuis {formatDate(abonnementMembre.dateDebut)}. Votre abonnement actuel est actif jusqu'au {formatDate(abonnementMembre.dateFin)}.</>
+                          )
                         ) : user ? (
                           "Vous n'avez pas encore d'abonnement actif."
                         ) : (
@@ -488,7 +521,13 @@ const UserPage = () => {
                           <div className="flex items-center justify-between">
                             <CardTitle>Type d'abonnement : {abonnementMembre.type}</CardTitle>
                             <Badge className="bg-green-500/20 text-green-500 border-green-500/30">
-                              {abonnementMembre.statut === "actif" ? "Actif" : abonnementMembre.statut === "expire" ? "Expiré" : "À renouveler"}
+                              {abonnementMembre.statut === "actif"
+                                ? "Actif"
+                                : abonnementMembre.statut === "expire"
+                                  ? "Expiré"
+                                  : abonnementMembre.statut === "suspendu"
+                                    ? "En gel"
+                                    : "À renouveler"}
                             </Badge>
                           </div>
                           <CardDescription>
@@ -522,6 +561,21 @@ const UserPage = () => {
                               <span className={joursRestants !== null && joursRestants <= 7 ? "text-amber-500 font-semibold" : "font-semibold"}>
                                 {resteLabel}
                               </span>
+                            </div>
+                          )}
+                          {abonnementMembre.statut === "suspendu" && (
+                            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+                              <div className="flex items-start gap-2">
+                                <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5" />
+                                <div>
+                                  <p className="font-medium text-amber-500">Abonnement en gel</p>
+                                  <p className="text-muted-foreground">
+                                    {abonnementMembre.gelDebut && abonnementMembre.gelFin
+                                      ? `Gel programmé du ${formatDate(abonnementMembre.gelDebut)} au ${formatDate(abonnementMembre.gelFin)}.`
+                                      : "Votre abonnement est temporairement suspendu par l'administration."}
+                                  </p>
+                                </div>
+                              </div>
                             </div>
                           )}
                           <div className="flex justify-between">
@@ -1042,7 +1096,7 @@ const UserPage = () => {
 
       {/* Dialog: Modifier le profil */}
       <Dialog open={editProfilDialogOpen} onOpenChange={setEditProfilDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-screen overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Modifier mon profil</DialogTitle>
             <DialogDescription>
@@ -1050,6 +1104,76 @@ const UserPage = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {/* Photo de profil */}
+            <div className="space-y-3 p-4 rounded-lg bg-secondary/30 border border-border">
+              <Label className="text-base font-semibold">Photo de profil</Label>
+              <div className="flex flex-col items-center gap-4">
+                {profilePhotoPreview ? (
+                  <img
+                    src={profilePhotoPreview}
+                    alt="Aperçu photo de profil"
+                    className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                  />
+                ) : user?.profile_photo_path ? (
+                  <img
+                    src={getDocumentUrl(user.profile_photo_path)}
+                    alt="Photo de profil actuelle"
+                    className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                  />
+                ) : (
+                  <div className="w-24 h-24 rounded-full bg-muted border-2 border-dashed border-border flex items-center justify-center">
+                    <span className="text-muted-foreground text-sm">Pas de photo</span>
+                  </div>
+                )}
+                <input
+                  ref={profilePhotoInputRef}
+                  id="profile-photo-change"
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setProfilePhotoFile(file);
+                      setProfilePhotoRemoved(false);
+                      const reader = new FileReader();
+                      reader.onload = (evt) => {
+                        setProfilePhotoPreview(typeof evt.target?.result === 'string' ? evt.target.result : null);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                >
+                  Changer la photo
+                </Button>
+                {(profilePhotoPreview || user?.profile_photo_path) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => {
+                      setProfilePhotoFile(null);
+                      setProfilePhotoPreview(null);
+                      setProfilePhotoRemoved(true);
+                      if (profilePhotoInputRef.current) {
+                        profilePhotoInputRef.current.value = "";
+                      }
+                    }}
+                  >
+                    Supprimer la photo
+                  </Button>
+                )}
+              </div>
+            </div>
+            
+            {/* Informations personnelles */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="nom">Nom</Label>
@@ -1095,11 +1219,16 @@ const UserPage = () => {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditProfilDialogOpen(false)}>
+            <Button variant="outline" onClick={() => {
+              setEditProfilDialogOpen(false);
+              setProfilePhotoFile(null);
+              setProfilePhotoPreview(null);
+              setProfilePhotoRemoved(false);
+            }}>
               Annuler
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
                 if (!profilModifie.nom || !profilModifie.prenom || !profilModifie.email) {
                   toast({
                     variant: "destructive",
@@ -1108,12 +1237,76 @@ const UserPage = () => {
                   });
                   return;
                 }
-                // Dans une vraie application, cela devrait mettre à jour l'utilisateur via une API
-                toast({
-                  title: "Profil modifié",
-                  description: "Vos informations ont été mises à jour avec succès.",
-                });
-                setEditProfilDialogOpen(false);
+
+                const normalizedCin = String(profilModifie.cin ?? "").replace(/\D/g, "");
+                const normalizedTelephone = String(profilModifie.telephone ?? "").replace(/\D/g, "");
+
+                if (!TELEPHONE_REGEX.test(normalizedTelephone)) {
+                  toast({
+                    variant: "destructive",
+                    title: "Téléphone invalide",
+                    description: "Le téléphone doit contenir 8 chiffres et commencer par 9, 5, 2 ou 4.",
+                  });
+                  return;
+                }
+
+                if (!CIN_REGEX.test(normalizedCin)) {
+                  toast({
+                    variant: "destructive",
+                    title: "CIN invalide",
+                    description: "Le CIN doit contenir 8 chiffres et commencer par 099, 188, 144 ou 044.",
+                  });
+                  return;
+                }
+
+                try {
+                  let profilePhotoPath: string | undefined;
+
+                  // Uploader la photo de profil si elle a été changée
+                  if (profilePhotoFile) {
+                    const formData = new FormData();
+                    formData.append("profile_photo", profilePhotoFile);
+                    const uploadRes = await api.post<{ success: boolean; files?: Record<string, string> }>(
+                      "/api/upload/inscription",
+                      formData
+                    );
+                    if (uploadRes.success && uploadRes.files?.profile_photo) {
+                      profilePhotoPath = uploadRes.files.profile_photo;
+                    }
+                  }
+
+                  // Mettre à jour le profil via le contexte
+                  const result = await updateProfile(user!.id, {
+                    nom: profilModifie.nom,
+                    prenom: profilModifie.prenom,
+                    telephone: normalizedTelephone,
+                    cin: normalizedCin,
+                    profile_photo_path: profilePhotoRemoved ? null : profilePhotoPath,
+                  });
+
+                  if (result.success) {
+                    toast({
+                      title: "Profil modifié",
+                      description: "Vos informations ont été mises à jour avec succès.",
+                    });
+                    setEditProfilDialogOpen(false);
+                    setProfilePhotoFile(null);
+                    setProfilePhotoPreview(null);
+                    setProfilePhotoRemoved(false);
+                  } else {
+                    toast({
+                      variant: "destructive",
+                      title: "Erreur",
+                      description: result.message ?? "Impossible de mettre à jour le profil.",
+                    });
+                  }
+                } catch (error) {
+                  toast({
+                    variant: "destructive",
+                    title: "Erreur",
+                    description: "Impossible de mettre à jour le profil.",
+                  });
+                }
               }}
             >
               Enregistrer

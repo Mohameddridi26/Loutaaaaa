@@ -26,6 +26,7 @@ import UserPage from "./pages/UserPage";
 import CoachPage from "./pages/CoachPage";
 import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import CoursDescriptionPage from "./pages/CoursDescriptionPage";
 import PaiementAbonnementPage from "./pages/PaiementAbonnementPage";
 import DemandesInscriptionPage from "./pages/DemandesInscriptionPage";
@@ -76,6 +77,7 @@ const App = () => (
               }
             />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/cours/:sportId" element={<CoursDescriptionPage />} />
             <Route
               path="/abonnements"

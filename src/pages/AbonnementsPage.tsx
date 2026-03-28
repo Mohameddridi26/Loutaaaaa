@@ -5,6 +5,7 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
+  User,
   Users,
   AlertTriangle,
   DollarSign,
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { type Abonnement, type StatutAbonnement, type TypeAbonnement } from "@/lib/abonnements";
+import { getDocumentUrl } from "@/lib/api";
 import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -403,6 +405,19 @@ const AbonnementsPage = () => {
                 <div className="mt-6 space-y-6">
                   <div>
                     <h4 className="text-sm font-medium text-muted-foreground mb-2">Membre</h4>
+                    <div className="mb-3">
+                      {selectedAbonnement.membreProfilePhotoPath ? (
+                        <img
+                          src={getDocumentUrl(selectedAbonnement.membreProfilePhotoPath)}
+                          alt={`Photo ${selectedAbonnement.membreNom}`}
+                          className="w-20 h-20 rounded-full object-cover border border-primary/30"
+                        />
+                      ) : (
+                        <div className="w-20 h-20 rounded-full bg-primary/15 flex items-center justify-center">
+                          <User className="w-8 h-8 text-primary" />
+                        </div>
+                      )}
+                    </div>
                     <p className="font-semibold text-lg">{selectedAbonnement.membreNom}</p>
                     <p className="text-sm">{selectedAbonnement.membreEmail}</p>
                     <p className="text-sm">{selectedAbonnement.membreTel}</p>

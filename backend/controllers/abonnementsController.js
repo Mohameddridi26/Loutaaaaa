@@ -9,6 +9,7 @@ const getAllAbonnements = async (req, res) => {
         CONCAT(u.prenom, ' ', u.nom) as membre_nom,
         u.email as membre_email,
         u.telephone as membre_tel,
+        u.profile_photo_path as membre_profile_photo_path,
         (SELECT i.methode_paiement FROM inscriptions i 
          WHERE i.user_id = a.user_id AND i.statut = 'valide' 
          ORDER BY i.date_soumission DESC LIMIT 1) as methode_paiement
@@ -46,8 +47,15 @@ const getAbonnementByUserId = async (req, res) => {
       `SELECT a.*, t.name as tarif_name, t.price as tarif_price
       FROM abonnements a
       JOIN tarifs t ON a.tarif_id = t.id
-      WHERE a.user_id = ? AND a.statut = 'actif'
-      ORDER BY a.date_fin DESC
+      WHERE a.user_id = ? AND a.statut IN ('actif', 'suspendu', 'a_renouveler')
+      ORDER BY
+        CASE
+          WHEN a.statut = 'actif' THEN 1
+          WHEN a.statut = 'suspendu' THEN 2
+          WHEN a.statut = 'a_renouveler' THEN 3
+          ELSE 4
+        END,
+        a.date_fin DESC
       LIMIT 1`,
       [userId]
     );

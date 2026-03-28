@@ -2,6 +2,50 @@ const pool = require('../config/database');
 const bcrypt = require('bcrypt');
 const { generateId } = require('../utils/helpers');
 
+const CIN_POLICY_REGEX = /^(044|099|144|188)\d{5}$/;
+const TELEPHONE_POLICY_REGEX = /^[9524]\d{7}$/;
+const normalizeCin = (cin) => String(cin ?? '').replace(/\D/g, '');
+const normalizeTelephone = (telephone) => String(telephone ?? '').replace(/\D/g, '');
+
+// Statistiques publiques pour la page d'accueil
+const getPublicStats = async (req, res) => {
+  try {
+    const [[activeMembersRow]] = await pool.execute(
+      `SELECT COUNT(DISTINCT user_id) AS total
+       FROM abonnements
+       WHERE statut = 'actif'`
+    );
+
+    const [[coachesRow]] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM users
+       WHERE role = 'coach'`
+    );
+
+    const [[weeklyCoursesRow]] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM seances
+       WHERE date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 6 DAY)`
+    );
+
+    res.json({
+      success: true,
+      stats: {
+        membresActifs: Number(activeMembersRow?.total ?? 0),
+        coachesExperts: Number(coachesRow?.total ?? 0),
+        coursSemaine: Number(weeklyCoursesRow?.total ?? 0),
+      },
+    });
+  } catch (error) {
+    console.error('Erreur getPublicStats:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message,
+    });
+  }
+};
+
 // Obtenir tous les utilisateurs (admin seulement)
 const getAllUsers = async (req, res) => {
   try {
@@ -98,7 +142,24 @@ const getUserById = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const { nom, prenom, telephone, cin } = req.body;
+    const { nom, prenom, telephone, cin, profile_photo_path } = req.body;
+    const normalizedCin = normalizeCin(cin);
+    const normalizedTelephone = normalizeTelephone(telephone);
+    const hasProfilePhotoPath = Object.prototype.hasOwnProperty.call(req.body, 'profile_photo_path');
+
+    if (!CIN_POLICY_REGEX.test(normalizedCin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'CIN invalide: 8 chiffres obligatoires, commençant par 099, 188, 144 ou 044'
+      });
+    }
+
+    if (!TELEPHONE_POLICY_REGEX.test(normalizedTelephone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Téléphone invalide: 8 chiffres obligatoires, commençant par 9, 5, 2 ou 4'
+      });
+    }
 
     // Vérifier que l'utilisateur existe
     const [users] = await pool.execute('SELECT * FROM users WHERE id = ?', [id]);
@@ -109,11 +170,24 @@ const updateUser = async (req, res) => {
       });
     }
 
-    // Mettre à jour
+    // Mettre à jour les champs de base
     await pool.execute(
       'UPDATE users SET nom = ?, prenom = ?, telephone = ?, cin = ? WHERE id = ?',
-      [nom, prenom, telephone, cin, id]
+      [nom, prenom, normalizedTelephone, normalizedCin, id]
     );
+
+    // Si profile_photo_path est fourni (même null), tenter de le mettre à jour (colonne optionnelle)
+    if (hasProfilePhotoPath) {
+      try {
+        await pool.execute(
+          'UPDATE users SET profile_photo_path = ? WHERE id = ?',
+          [profile_photo_path || null, id]
+        );
+      } catch (err) {
+        // Colonne n'existe pas encore, continuer sans erreur
+        console.warn('Colonne profile_photo_path n\'existe pas yet');
+      }
+    }
 
     res.json({
       success: true,
@@ -173,6 +247,7 @@ const deleteUser = async (req, res) => {
 };
 
 module.exports = {
+  getPublicStats,
   getAllUsers,
   getUserById,
   updateUser,

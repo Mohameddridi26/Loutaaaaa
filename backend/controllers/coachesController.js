@@ -5,19 +5,36 @@ const { generateId } = require('../utils/helpers');
 // Obtenir tous les coaches
 const getAllCoaches = async (req, res) => {
   try {
-    const [coaches] = await pool.execute(`
-      SELECT c.*, u.nom, u.prenom, u.email,
-        GROUP_CONCAT(cs.specialite) as specialites_list,
-        GROUP_CONCAT(cs2.salle) as salles_list
-      FROM coaches c
-      JOIN users u ON c.user_id = u.id
-      LEFT JOIN coach_specialites cs ON c.id = cs.coach_id
-      LEFT JOIN coach_salles cs2 ON c.id = cs2.coach_id
-      GROUP BY c.id
-    `);
+    let coaches = [];
+    try {
+      const [rows] = await pool.execute(`
+        SELECT c.*, u.nom, u.prenom, u.email, u.profile_photo_path,
+          GROUP_CONCAT(cs.specialite) as specialites_list,
+          GROUP_CONCAT(cs2.salle) as salles_list
+        FROM coaches c
+        JOIN users u ON c.user_id = u.id
+        LEFT JOIN coach_specialites cs ON c.id = cs.coach_id
+        LEFT JOIN coach_salles cs2 ON c.id = cs2.coach_id
+        GROUP BY c.id
+      `);
+      coaches = rows;
+    } catch (queryErr) {
+      const [rows] = await pool.execute(`
+        SELECT c.*, u.nom, u.prenom, u.email,
+          GROUP_CONCAT(cs.specialite) as specialites_list,
+          GROUP_CONCAT(cs2.salle) as salles_list
+        FROM coaches c
+        JOIN users u ON c.user_id = u.id
+        LEFT JOIN coach_specialites cs ON c.id = cs.coach_id
+        LEFT JOIN coach_salles cs2 ON c.id = cs2.coach_id
+        GROUP BY c.id
+      `);
+      coaches = rows;
+    }
 
     const coachesWithArrays = coaches.map(coach => ({
       ...coach,
+      profile_photo_path: coach.profile_photo_path ?? null,
       specialites: coach.specialites_list ? coach.specialites_list.split(',') : [],
       sallesAssignees: coach.salles_list ? coach.salles_list.split(',') : []
     }));

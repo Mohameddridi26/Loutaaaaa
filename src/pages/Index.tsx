@@ -40,16 +40,21 @@ const Index = () => {
         <div className="container mx-auto px-4 lg:px-8 relative">
           <div className="max-w-4xl mx-auto text-center mb-16 animate-fade-in-up">
             <h2 className="font-display text-3xl md:text-5xl font-bold mb-5 tracking-tight">
-              À propos de <span className="text-primary">nous</span>
+              À propos de <span className="text-primary">Fit Zone</span>
             </h2>
             <p className="text-muted-foreground text-lg max-w-2xl mx-auto leading-relaxed">
-              Fit Zone est votre salle de sport à Paris. Équipements modernes, coachs qualifiés
-              et une ambiance motivante pour vous accompagner vers vos objectifs.
+              Fit Zone est une salle de sport moderne pensée pour tous les niveaux.
+              Notre mission est de vous offrir un encadrement sérieux, des équipements performants
+              et une ambiance motivante pour transformer vos objectifs en résultats durables.
             </p>
           </div>
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             <div className="space-y-6 p-6 rounded-2xl bg-card/50 border border-border/50 backdrop-blur-sm card-hover-lift animate-fade-in-up delay-200">
               <h3 className="font-display text-2xl font-bold">{FITZONE_COORDO.nom}</h3>
+              <p className="text-muted-foreground leading-relaxed">
+                Cours collectifs, coaching personnalisé et suivi progressif: tout est réuni pour vous aider
+                à gagner en force, en endurance et en confiance.
+              </p>
               <ul className="space-y-4">
                 <li className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-primary shrink-0 mt-0.5" />

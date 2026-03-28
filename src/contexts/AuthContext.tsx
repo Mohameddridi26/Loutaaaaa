@@ -22,6 +22,8 @@ export interface User {
   cin?: string;
   statut_membre?: StatutMembre | null;
   numero_membre?: string | null;
+  date_of_birth?: string | null;
+  profile_photo_path?: string | null;
 }
 
 interface RegisterData {
@@ -31,6 +33,8 @@ interface RegisterData {
   password: string;
   telephone?: string;
   cin?: string;
+  dateOfBirth?: string;
+  profilePhotoPath?: string;
 }
 
 interface AuthContextType {
@@ -39,7 +43,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<User | null>;
   register: (data: RegisterData) => Promise<User | null>;
   logout: () => void;
-  updateProfile: (id: string, data: { nom: string; prenom: string; telephone?: string; cin?: string }) => Promise<{ success: boolean; message?: string }>;
+  updateProfile: (id: string, data: { nom: string; prenom: string; telephone?: string; cin?: string; profile_photo_path?: string | null }) => Promise<{ success: boolean; message?: string }>;
   isAdmin: boolean;
   isMembre: boolean;
   isCoach: boolean;
@@ -62,6 +66,8 @@ function mapBackendUserToUser(backendUser: {
   cin?: string;
   statut_membre?: string | null;
   numero_membre?: string | null;
+  date_of_birth?: string | null;
+  profile_photo_path?: string | null;
 }): User {
   return {
     id: backendUser.id,
@@ -73,6 +79,8 @@ function mapBackendUserToUser(backendUser: {
     cin: backendUser.cin,
     statut_membre: (backendUser.statut_membre as User["statut_membre"]) ?? null,
     numero_membre: backendUser.numero_membre ?? null,
+    date_of_birth: backendUser.date_of_birth ?? null,
+    profile_photo_path: backendUser.profile_photo_path ?? null,
   };
 }
 
@@ -185,6 +193,8 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
           password: data.password,
           telephone: data.telephone,
           cin: data.cin,
+          dateOfBirth: data.dateOfBirth,
+          profilePhotoPath: data.profilePhotoPath,
         }
       );
       if (res.success && res.token && res.user) {
@@ -211,15 +221,21 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
   const updateProfile = useCallback(
     async (
       id: string,
-      data: { nom: string; prenom: string; telephone?: string; cin?: string }
+      data: { nom: string; prenom: string; telephone?: string; cin?: string; profile_photo_path?: string | null }
     ): Promise<{ success: boolean; message?: string }> => {
       try {
-        const res = await api.put<{ success: boolean; message?: string }>(`/api/users/${id}`, {
+        const updateData: Record<string, unknown> = {
           nom: data.nom,
           prenom: data.prenom,
           telephone: data.telephone ?? "",
           cin: data.cin ?? "",
-        });
+        };
+        
+        if (Object.prototype.hasOwnProperty.call(data, "profile_photo_path")) {
+          updateData.profile_photo_path = data.profile_photo_path;
+        }
+        
+        const res = await api.put<{ success: boolean; message?: string }>(`/api/users/${id}`, updateData);
         if (res.success) {
           const me = await api.get<{ success: boolean; user?: Record<string, unknown> }>("/api/auth/me");
           if (me.success && me.user) {

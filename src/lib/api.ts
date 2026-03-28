@@ -3,17 +3,29 @@
  * Utilise le token JWT stocké dans localStorage pour les requêtes authentifiées.
  */
 
-export const apiBaseUrl =
+const envApiUrl =
   typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL
-    ? (import.meta.env.VITE_API_URL as string)
-    : "http://localhost:3000";
+    ? String(import.meta.env.VITE_API_URL)
+    : "";
 
-const BASE_URL = apiBaseUrl;
+// Accept both values with or without /api, and keep a safe local fallback.
+const rawApiUrl = (envApiUrl || "http://localhost:3000/api").trim().replace(/\/+$/, "");
+const BASE_URL = /\/api$/i.test(rawApiUrl) ? rawApiUrl : `${rawApiUrl}/api`;
+export const apiBaseUrl = BASE_URL;
+const PUBLIC_BASE_URL = BASE_URL.replace(/\/api$/i, "");
+
+const normalizeApiPath = (path: string): string => {
+  if (!path) return "";
+  if (path === "/api") return "";
+  if (path.startsWith("/api/")) return path.slice(4);
+  if (path.startsWith("api/")) return `/${path.slice(4)}`;
+  return path.startsWith("/") ? path : `/${path}`;
+};
 
 /** URL absolue pour afficher ou télécharger un document uploadé (ex: /uploads/photos/xxx.jpg) */
 export function getDocumentUrl(path: string | null | undefined): string {
   if (!path) return "";
-  return path.startsWith("http") ? path : `${apiBaseUrl}${path}`;
+  return path.startsWith("http") ? path : `${PUBLIC_BASE_URL}${path}`;
 }
 
 const TOKEN_KEY = "fitzone_token";
@@ -55,7 +67,7 @@ async function request<T = unknown>(
   options: RequestInit & { body?: object } = {}
 ): Promise<ApiResponse<T> & T> {
   const { body, ...fetchOptions } = options;
-  const url = path.startsWith("http") ? path : `${BASE_URL}${path}`;
+  const url = path.startsWith("http") ? path : `${BASE_URL}${normalizeApiPath(path)}`;
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     ...(fetchOptions.headers as Record<string, string>),

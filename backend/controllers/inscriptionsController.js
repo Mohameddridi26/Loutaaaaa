@@ -33,21 +33,39 @@ const getMyDocuments = async (req, res) => {
 // Obtenir toutes les inscriptions (admin)
 const getAllInscriptions = async (req, res) => {
   try {
-    const [inscriptions] = await pool.execute(`
-      SELECT i.*, 
-        GROUP_CONCAT(ipm.piece) as pieces_manquantes_list
-      FROM inscriptions i
-      LEFT JOIN inscription_pieces_manquantes ipm ON i.id = ipm.inscription_id
-      GROUP BY i.id
-      ORDER BY i.date_soumission DESC
-    `);
+    let inscriptions = [];
+    try {
+      const [rows] = await pool.execute(`
+        SELECT i.*,
+          u.profile_photo_path AS user_profile_photo_path,
+          GROUP_CONCAT(ipm.piece) as pieces_manquantes_list
+        FROM inscriptions i
+        LEFT JOIN users u ON u.id = i.user_id
+        LEFT JOIN inscription_pieces_manquantes ipm ON i.id = ipm.inscription_id
+        GROUP BY i.id
+        ORDER BY i.date_soumission DESC
+      `);
+      inscriptions = rows;
+    } catch (queryErr) {
+      // Compatibilité si la colonne profile_photo_path n'existe pas encore
+      const [rows] = await pool.execute(`
+        SELECT i.*, 
+          GROUP_CONCAT(ipm.piece) as pieces_manquantes_list
+        FROM inscriptions i
+        LEFT JOIN inscription_pieces_manquantes ipm ON i.id = ipm.inscription_id
+        GROUP BY i.id
+        ORDER BY i.date_soumission DESC
+      `);
+      inscriptions = rows;
+    }
 
     // Parser les pièces manquantes
     const inscriptionsWithPieces = inscriptions.map(ins => ({
       ...ins,
       piecesManquantes: ins.pieces_manquantes_list 
         ? ins.pieces_manquantes_list.split(',') 
-        : []
+        : [],
+      user_profile_photo_path: ins.user_profile_photo_path ?? null,
     }));
 
     res.json({

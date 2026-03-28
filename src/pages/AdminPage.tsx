@@ -52,7 +52,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import Dashboard from "@/components/Dashboard";
 import { type Inscription, type StatutInscription } from "@/lib/inscriptions";
 import {
   type Seance,
@@ -98,6 +97,7 @@ interface Coach {
   mdp: string;
   specialites: string[]; // 1 à 2 spécialités maximum
   tel: string;
+  profile_photo_path?: string | null;
   disponibilites?: Disponibilite[]; // Disponibilités du coach
 }
 
@@ -182,6 +182,7 @@ const AdminPage = () => {
             mdp: "",
             specialites: Array.isArray(c.specialites) ? (c.specialites as string[]) : [],
             tel: String(c.tel ?? ""),
+            profile_photo_path: c.profile_photo_path != null ? String(c.profile_photo_path) : null,
             disponibilites: [],
           }));
           setCoachs(list);
@@ -210,6 +211,7 @@ const AdminPage = () => {
           mdp: "",
           specialites: Array.isArray(c.specialites) ? (c.specialites as string[]) : [],
           tel: String(c.tel ?? ""),
+          profile_photo_path: c.profile_photo_path != null ? String(c.profile_photo_path) : null,
           disponibilites: [],
         }));
         setCoachs(list);
@@ -221,6 +223,7 @@ const AdminPage = () => {
 
   const [coachDialogOpen, setCoachDialogOpen] = useState(false);
   const [coachEnEdition, setCoachEnEdition] = useState<Coach | null>(null);
+  const [coachConsultationDialog, setCoachConsultationDialog] = useState<Coach | null>(null);
   const [nouveauCoach, setNouveauCoach] = useState<Omit<Coach, "id">>({
     nom: "",
     prenom: "",
@@ -822,11 +825,6 @@ const AdminPage = () => {
             </Link>
           </div>
 
-          {/* Tableau de bord en haut */}
-          <div className="mb-8">
-            <Dashboard />
-          </div>
-
           {/* Tabs */}
           <div className="glass-card p-6">
             <Tabs
@@ -1025,13 +1023,36 @@ const AdminPage = () => {
                         coachs.map((coach) => (
                           <TableRow key={coach.id} className="border-border">
                             <TableCell className="font-medium">
-                              {getNomCompletCoach(coach)}
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-primary/15 overflow-hidden flex items-center justify-center">
+                                  {coach.profile_photo_path ? (
+                                    <img
+                                      src={getDocumentUrl(coach.profile_photo_path)}
+                                      alt={`Photo ${getNomCompletCoach(coach)}`}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-sm font-semibold text-primary">
+                                      {coach.prenom?.charAt(0)}{coach.nom?.charAt(0)}
+                                    </span>
+                                  )}
+                                </div>
+                                <span>{getNomCompletCoach(coach)}</span>
+                              </div>
                             </TableCell>
                             <TableCell>{coach.email}</TableCell>
                             <TableCell>{coach.tel || "-"}</TableCell>
                             <TableCell>{coach.specialites.join(", ") || "-"}</TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setCoachConsultationDialog(coach)}
+                                  title="Consulter le profil"
+                                >
+                                  Consulter
+                                </Button>
                                 <Button
                                   size="sm"
                                   variant="ghost"
@@ -1503,6 +1524,15 @@ const AdminPage = () => {
               </DialogHeader>
 
               <div className="space-y-4 py-4">
+                {coachEnEdition?.profile_photo_path && (
+                  <div className="flex justify-center">
+                    <img
+                      src={getDocumentUrl(coachEnEdition.profile_photo_path)}
+                      alt={`Photo ${coachEnEdition.prenom} ${coachEnEdition.nom}`}
+                      className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                    />
+                  </div>
+                )}
                 <div className="grid md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label>Activité *</Label>
@@ -1692,6 +1722,42 @@ const AdminPage = () => {
                   {seanceEnEdition ? "Modifier" : "Créer"} la séance
                 </Button>
               </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Dialog Consultation profil coach */}
+          <Dialog open={!!coachConsultationDialog} onOpenChange={(open) => !open && setCoachConsultationDialog(null)}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Profil coach</DialogTitle>
+                <DialogDescription>
+                  Consultation des informations du coach.
+                </DialogDescription>
+              </DialogHeader>
+              {coachConsultationDialog && (
+                <div className="space-y-4">
+                  <div className="flex justify-center">
+                    {coachConsultationDialog.profile_photo_path ? (
+                      <img
+                        src={getDocumentUrl(coachConsultationDialog.profile_photo_path)}
+                        alt={`Photo ${getNomCompletCoach(coachConsultationDialog)}`}
+                        className="w-24 h-24 rounded-full object-cover border-2 border-primary/30"
+                      />
+                    ) : (
+                      <div className="w-24 h-24 rounded-full bg-primary/15 flex items-center justify-center text-primary font-semibold text-xl">
+                        {coachConsultationDialog.prenom?.charAt(0)}{coachConsultationDialog.nom?.charAt(0)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-2 text-sm">
+                    <p><span className="text-muted-foreground">Nom:</span> {coachConsultationDialog.nom}</p>
+                    <p><span className="text-muted-foreground">Prénom:</span> {coachConsultationDialog.prenom}</p>
+                    <p><span className="text-muted-foreground">Email:</span> {coachConsultationDialog.email}</p>
+                    <p><span className="text-muted-foreground">Téléphone:</span> {coachConsultationDialog.tel || "Non renseigné"}</p>
+                    <p><span className="text-muted-foreground">Spécialités:</span> {coachConsultationDialog.specialites.join(", ") || "Non renseignées"}</p>
+                  </div>
+                </div>
+              )}
             </DialogContent>
           </Dialog>
 
@@ -1952,6 +2018,21 @@ const AdminPage = () => {
               </DialogHeader>
               {documentsInscriptionDialog && (
                 <div className="space-y-6">
+                  <div className="space-y-2">
+                    <p className="font-medium">Photo de profil du compte</p>
+                    {documentsInscriptionDialog.userProfilePhotoPath ? (
+                      <div className="rounded-lg border border-border overflow-hidden bg-muted/30 p-4 flex justify-center">
+                        <img
+                          src={getDocumentUrl(documentsInscriptionDialog.userProfilePhotoPath)}
+                          alt="Photo de profil membre"
+                          className="w-28 h-28 rounded-full object-cover border-2 border-primary/30"
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Non fournie</p>
+                    )}
+                  </div>
+
                   {[
                     { label: "Photo d'identité", path: documentsInscriptionDialog.photoPath, isImage: true },
                     { label: "Certificat médical", path: documentsInscriptionDialog.certificatMedicalPath, isImage: /\.(jpe?g|png|gif|webp)$/i.test(documentsInscriptionDialog.certificatMedicalPath || "") },

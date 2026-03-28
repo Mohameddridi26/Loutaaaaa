@@ -24,7 +24,7 @@ const getDemandesInscription = async (req, res) => {
     let rows;
     try {
       [rows] = await pool.execute(`
-        SELECT u.id, u.nom, u.prenom, u.email, u.telephone, u.cin, u.created_at,
+        SELECT u.id, u.nom, u.prenom, u.email, u.telephone, u.cin, u.created_at, u.profile_photo_path,
           i.id AS inscription_id,
           i.date_soumission AS date_inscription,
           i.type_abonnement_demande AS type_abonnement,
@@ -78,6 +78,7 @@ const getDemandesInscription = async (req, res) => {
         const i = byUser[u.id];
         return {
           ...u,
+          profile_photo_path: u.profile_photo_path || null,
           inscription_id: i?.id,
           date_inscription: i?.date_soumission,
           type_abonnement: i?.type_abonnement_demande,
@@ -95,6 +96,7 @@ const getDemandesInscription = async (req, res) => {
       nom: r.nom,
       prenom: r.prenom,
       email: r.email,
+      profile_photo_path: r.profile_photo_path || null,
       telephone: r.telephone || null,
       cin: r.cin || null,
       type_abonnement: r.type_abonnement || null,
@@ -167,6 +169,22 @@ const acceptDemande = async (req, res) => {
       ['ACTIF', numero_membre, userId]
     );
 
+    // Synchroniser le pipeline d'inscription: marquer les inscriptions en attente comme validées
+    await pool.execute(
+      `UPDATE inscriptions
+       SET statut = 'valide'
+       WHERE user_id = ? AND statut IN ('en_attente_validation', 'en_attente_pieces', 'en_attente')`,
+      [userId]
+    );
+
+    // Nettoyer les pièces manquantes pour ce membre après validation
+    await pool.execute(
+      `DELETE ipm FROM inscription_pieces_manquantes ipm
+       INNER JOIN inscriptions i ON i.id = ipm.inscription_id
+       WHERE i.user_id = ?`,
+      [userId]
+    );
+
     const abId = generateId('ab');
     await pool.execute(
       `INSERT INTO abonnements (id, user_id, tarif_id, type, prix, date_debut, date_fin, statut)
@@ -215,6 +233,14 @@ const refuseDemande = async (req, res) => {
         message: 'Demande non trouvée',
       });
     }
+
+    // Synchroniser le pipeline d'inscription: marquer les inscriptions en attente comme rejetées
+    await pool.execute(
+      `UPDATE inscriptions
+       SET statut = 'rejete'
+       WHERE user_id = ? AND statut IN ('en_attente_validation', 'en_attente_pieces', 'en_attente')`,
+      [userId]
+    );
 
     res.json({
       success: true,

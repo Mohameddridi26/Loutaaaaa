@@ -190,6 +190,50 @@
     @apply py-20 px-4 md:px-8 lg:px-16;
   }
 
+  .page-shell {
+    @apply relative isolate;
+    background:
+      radial-gradient(circle at 8% 0%, hsl(43 73% 47% / 0.09), transparent 32%),
+      radial-gradient(circle at 92% 10%, hsl(43 73% 47% / 0.06), transparent 28%);
+  }
+
+  .section-kicker {
+    @apply text-primary uppercase tracking-[0.18em] text-xs font-semibold;
+  }
+
+  .section-title {
+    @apply font-display text-3xl md:text-4xl font-bold tracking-tight;
+  }
+
+  .section-subtitle {
+    @apply text-sm md:text-base text-muted-foreground leading-relaxed;
+  }
+
+  .surface-panel {
+    @apply bg-card/85 border border-border/70 rounded-2xl backdrop-blur-xl;
+    box-shadow: var(--shadow-md), 0 0 0 1px hsl(0 0% 100% / 0.02) inset;
+  }
+
+  .form-section {
+    @apply rounded-2xl border border-border/70 bg-secondary/25 p-4 md:p-5 space-y-4;
+  }
+
+  .status-badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide;
+  }
+
+  .status-badge-success {
+    @apply bg-emerald-500/15 text-emerald-400 border border-emerald-500/30;
+  }
+
+  .status-badge-warning {
+    @apply bg-amber-500/15 text-amber-300 border border-amber-500/30;
+  }
+
+  .status-badge-danger {
+    @apply bg-destructive/15 text-destructive border border-destructive/35;
+  }
+
   /* Gold underline */
   .gold-underline {
     @apply relative;
@@ -262,6 +306,57 @@
   /* Dashboard stat */
   .dashboard-stat {
     @apply bg-gradient-to-br from-secondary to-card border border-border rounded-xl p-6;
+  }
+
+  .dashboard-stat-animated {
+    @apply relative overflow-hidden;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, box-shadow 0.35s ease;
+  }
+
+  .dashboard-stat-animated::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(circle at 10% 10%, hsl(43 73% 47% / 0.12), transparent 55%);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+  }
+
+  .dashboard-stat-animated:hover::before {
+    opacity: 1;
+  }
+
+  .dashboard-panel {
+    @apply relative overflow-hidden;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, box-shadow 0.35s ease;
+  }
+
+  .dashboard-panel::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, hsl(43 73% 47% / 0.75), transparent);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .chart-shell {
+    @apply rounded-xl p-2;
+    background: linear-gradient(180deg, hsl(0 0% 100% / 0.01), hsl(0 0% 100% / 0));
+  }
+
+  .chart-shell canvas {
+    transition: transform 0.35s ease, filter 0.35s ease;
+  }
+
+  .dashboard-panel:hover .chart-shell canvas {
+    transform: translateY(-2px) scale(1.01);
+    filter: drop-shadow(0 6px 16px hsl(43 73% 47% / 0.12));
   }
 
   /* Navigation link */
@@ -409,6 +504,22 @@
   .card-hover-lift:hover {
     transform: translateY(-6px);
     box-shadow: 0 20px 50px hsl(0 0% 0% / 0.35), 0 0 40px hsl(43 73% 47% / 0.1);
+  }
+
+  .skeleton-line {
+    @apply rounded-md;
+    background: linear-gradient(90deg, hsl(0 0% 16% / 0.65), hsl(0 0% 24% / 0.75), hsl(0 0% 16% / 0.65));
+    background-size: 180% 100%;
+    animation: skeletonShimmer 1.35s linear infinite;
+  }
+
+  .skeleton-card {
+    @apply surface-panel p-4 space-y-3;
+  }
+
+  @keyframes skeletonShimmer {
+    0% { background-position: 180% 0; }
+    100% { background-position: -180% 0; }
   }
 
   /* Nav link underline animation */

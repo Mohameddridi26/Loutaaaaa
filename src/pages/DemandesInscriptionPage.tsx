@@ -23,7 +23,8 @@ import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { api } from "@/lib/api";
+import { api, getDocumentUrl } from "@/lib/api";
+import { useInscriptions } from "@/contexts/InscriptionsContext";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 
@@ -40,6 +41,7 @@ interface Demande {
   nom: string;
   prenom: string;
   email: string;
+  profile_photo_path: string | null;
   telephone: string | null;
   cin: string | null;
   type_abonnement: string | null;
@@ -57,6 +59,7 @@ const methodePaiementLabel: Record<string, string> = {
 
 const DemandesInscriptionPage = () => {
   const { toast } = useToast();
+  const { refetch: refetchInscriptions } = useInscriptions();
   const [demandes, setDemandes] = useState<Demande[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -95,6 +98,7 @@ const DemandesInscriptionPage = () => {
             ? `Membre actif. N° ${res.membre.numero_membre}`
             : "L'abonnement a été activé.",
         });
+        await refetchInscriptions();
         await fetchDemandes();
       }
     } catch (err: unknown) {
@@ -111,6 +115,7 @@ const DemandesInscriptionPage = () => {
     try {
       await api.post(`/api/demandes-inscription/${userId}/refuse`);
       toast({ title: "Demande refusée", description: "Le membre a été notifié du refus." });
+      await refetchInscriptions();
       await fetchDemandes();
     } catch (err: unknown) {
       const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Erreur";
@@ -182,8 +187,16 @@ const DemandesInscriptionPage = () => {
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
-                          <User className="w-5 h-5 text-primary" />
+                        <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0 overflow-hidden">
+                          {d.profile_photo_path ? (
+                            <img
+                              src={getDocumentUrl(d.profile_photo_path)}
+                              alt={`Photo ${d.prenom} ${d.nom}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <User className="w-5 h-5 text-primary" />
+                          )}
                         </div>
                         <div>
                           <h3 className="font-display font-bold text-lg">
@@ -275,6 +288,18 @@ const DemandesInscriptionPage = () => {
                                 <span className="font-medium">Téléphone :</span> {d.telephone}
                               </p>
                             )}
+                            <div className="pt-1">
+                              <p className="text-muted-foreground font-medium mb-2">Photo de profil :</p>
+                              {d.profile_photo_path ? (
+                                <img
+                                  src={getDocumentUrl(d.profile_photo_path)}
+                                  alt={`Photo profil ${d.prenom} ${d.nom}`}
+                                  className="w-20 h-20 rounded-full object-cover border border-primary/30"
+                                />
+                              ) : (
+                                <p className="text-sm text-muted-foreground">Non fournie</p>
+                              )}
+                            </div>
                             {d.cin && (
                               <p className="text-muted-foreground">
                                 <span className="font-medium">CIN :</span> {d.cin}

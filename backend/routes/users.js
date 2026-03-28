@@ -1,7 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { getAllUsers, getUserById, updateUser, deleteUser, getMyBadgePayload } = require('../controllers/usersController');
+const { getPublicStats, getAllUsers, getUserById, updateUser, deleteUser, getMyBadgePayload } = require('../controllers/usersController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
+
+// Statistiques publiques pour la page d'accueil
+router.get('/public-stats', getPublicStats);
 
 // Toutes les routes nécessitent une authentification
 router.use(authenticateToken);

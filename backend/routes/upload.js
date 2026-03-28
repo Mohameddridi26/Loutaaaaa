@@ -21,6 +21,10 @@ router.post('/inscription', uploadDocuments, (req, res) => {
       filePaths.assurance = `/uploads/assurances/${files.assurance[0].filename}`;
     }
 
+    if (files.profile_photo && files.profile_photo[0]) {
+      filePaths.profile_photo = `/uploads/profils/${files.profile_photo[0].filename}`;
+    }
+
     res.json({
       success: true,
       message: 'Fichiers uploadÃ©s avec succÃ¨s',

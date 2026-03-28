@@ -32,15 +32,29 @@ import { validerDetailsPaiement, methodesPaiementConfig } from "@/lib/paiement";
 import { useTarifs } from "@/contexts/TarifsContext";
 
 const methodesPaiement = ["carte_bancaire", "especes"] as const;
+const strongPasswordRegex = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
+const cinRegex = /^(044|099|144|188)\d{5}$/;
+const telephoneRegex = /^[9524]\d{7}$/;
 
 const inscriptionSchema = z.object({
   nom: z.string().min(2, "Le nom doit contenir au moins 2 caractères"),
   prenom: z.string().min(2, "Le prénom doit contenir au moins 2 caractères"),
   email: z.string().email("Email invalide"),
-  password: z.string().min(6, "Le mot de passe doit contenir au moins 6 caractères"),
-  telephone: z.string().min(8, "Numéro de téléphone invalide"),
-  cin: z.string().min(5, "CIN invalide (min. 5 caractères)"),
+  password: z
+    .string()
+    .regex(
+      strongPasswordRegex,
+      "Mot de passe invalide: minimum 8 caractères avec au moins 1 lettre, 1 chiffre et 1 caractère spécial"
+    ),
+  telephone: z
+    .string()
+    .regex(telephoneRegex, "Téléphone invalide: 8 chiffres, commence par 9, 5, 2 ou 4"),
+  cin: z
+    .string()
+    .regex(cinRegex, "CIN invalide: 8 chiffres, commence par 099, 188, 144 ou 044"),
+  dateOfBirth: z.string().min(1, "Date de naissance requise"),
   photo: z.custom<FileList>((val) => val instanceof FileList && val.length > 0, "Photo requise"),
+  profilePhoto: z.custom<FileList>((val) => !val || (val instanceof FileList)).optional(),
   certificatMedical: z.custom<FileList>(
     (val) => val instanceof FileList && val.length > 0,
     "Certificat médical requis"
@@ -48,7 +62,6 @@ const inscriptionSchema = z.object({
   assurance: z.custom<FileList>((val) => !val || (val instanceof FileList)).optional(),
   forfait: z.string().optional(),
   methodePaiement: z.enum(methodesPaiement).optional(),
-  // Champs paiement (optionnels dans le schéma, validés selon la méthode au submit)
   numeroCarte: z.string().optional(),
   dateExpiration: z.string().optional(),
   cvv: z.string().optional(),
@@ -86,6 +99,7 @@ const InscriptionPage = () => {
       password: "",
       telephone: "",
       cin: "",
+      dateOfBirth: "",
       forfait: "",
       methodePaiement: undefined,
       numeroCarte: "",
@@ -176,7 +190,43 @@ const InscriptionPage = () => {
 
     setIsSubmitting(true);
     try {
-      // 1. Créer le compte membre (email + mot de passe) en base
+      // 1. Vérifier l'âge côté client
+      const birthDate = new Date(data.dateOfBirth);
+      const today = new Date();
+      let age = today.getFullYear() - birthDate.getFullYear();
+      const monthDiff = today.getMonth() - birthDate.getMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+        age--;
+      }
+      if (age < 18) {
+        toast({
+          variant: "destructive",
+          title: "Accès refusé",
+          description: "Vous devez avoir au moins 18 ans pour vous inscrire.",
+        });
+        return;
+      }
+
+      // 2. Uploader la photo de profil si fournie
+      let profilePhotPath: string | undefined = undefined;
+      if (data.profilePhoto?.length) {
+        const formData = new FormData();
+        formData.append("profile_photo", data.profilePhoto[0]);
+        try {
+          const uploadRes = await api.post<{ success: boolean; files?: Record<string, string> }>(
+            "/api/upload/inscription",
+            formData
+          );
+          if (uploadRes.success && uploadRes.files?.profile_photo) {
+            profilePhotPath = uploadRes.files.profile_photo;
+          }
+        } catch (err) {
+          console.error("Erreur upload photo profil:", err);
+          // Continuer sans photo de profil
+        }
+      }
+
+      // 3. Créer le compte membre (email + mot de passe) en base
       const user = await registerUser({
         nom: data.nom,
         prenom: data.prenom,
@@ -184,6 +234,8 @@ const InscriptionPage = () => {
         password: data.password,
         telephone: data.telephone,
         cin: data.cin,
+        dateOfBirth: data.dateOfBirth,
+        profilePhotoPath: profilePhotPath,
       });
       if (!user) {
         toast({
@@ -194,7 +246,7 @@ const InscriptionPage = () => {
         return;
       }
 
-      // 2. Si paiement par carte : enregistrer le paiement et déduire le solde (utilisateur maintenant connecté)
+      // 4. Si paiement par carte : enregistrer le paiement et déduire le solde (utilisateur maintenant connecté)
       const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
       if (data.methodePaiement === "carte_bancaire" && planPourPaiement) {
         const montantNum = parseFloat(String(planPourPaiement.price).replace(/\s/g, "")) || 0;
@@ -219,7 +271,7 @@ const InscriptionPage = () => {
         }
       }
 
-      // 3. Upload des documents (photo, certificat, assurance)
+      // 5. Upload des documents (photo, certificat, assurance)
       const formData = new FormData();
       if (data.photo?.length) formData.append("photo", data.photo[0]);
       if (data.certificatMedical?.length) formData.append("certificat_medical", data.certificatMedical[0]);
@@ -236,7 +288,7 @@ const InscriptionPage = () => {
         }
       }
 
-      // 4. Créer l'inscription (dossier) liée au membre avec les chemins des documents
+      // 6. Créer l'inscription (dossier) liée au membre avec les chemins des documents
       await api.post("/api/inscriptions", {
         user_id: user.id,
         nom: data.nom,
@@ -272,19 +324,19 @@ const InscriptionPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background page-shell">
       <Navbar />
       <main className="pt-24 pb-20">
         <div className="container mx-auto px-4 lg:px-8">
           {/* Header */}
           <div className="text-center mb-12 space-y-4">
-            <p className="text-primary uppercase tracking-widest text-sm font-semibold">
+            <p className="section-kicker">
               Pipeline d'inscription numérique
             </p>
-            <h1 className="font-display text-4xl md:text-5xl font-bold">
+            <h1 className="section-title md:text-5xl">
               S'inscrire à <span className="text-gradient-gold">FITZONE</span>
             </h1>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
+            <p className="section-subtitle max-w-2xl mx-auto">
               Complétez votre dossier d'inscription. Un administrateur validera votre dossier.
               Si des pièces manquent, le statut restera « En attente de pièces ».
             </p>
@@ -293,7 +345,7 @@ const InscriptionPage = () => {
           {/* Affichage du forfait sélectionné */}
           {planSelectionne && (
             <div className="max-w-2xl mx-auto mb-6">
-              <div className="glass-card p-4 border-2 border-primary/30 bg-primary/5">
+              <div className="surface-panel p-4 border-2 border-primary/30 bg-primary/5 animate-fade-in-up">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <CheckCircle className="w-5 h-5 text-primary" />
@@ -313,11 +365,11 @@ const InscriptionPage = () => {
           )}
 
           {/* Form Card */}
-          <div className="glass-card p-6 md:p-10 max-w-2xl mx-auto">
+          <div className="glass-card p-6 md:p-10 max-w-2xl mx-auto animate-fade-in-up" style={{ animationDelay: "110ms" }}>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
                 {/* Données personnelles */}
-                <div className="space-y-4">
+                <div className="form-section">
                   <h2 className="font-display text-xl font-bold flex items-center gap-2">
                     <Dumbbell className="w-5 h-5 text-primary" />
                     Données personnelles
@@ -366,7 +418,7 @@ const InscriptionPage = () => {
                     )}
                   />
 
-                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-2">
+                  <div className="rounded-lg border border-primary/35 bg-primary/5 p-4 space-y-2">
                     <h3 className="font-medium flex items-center gap-2 text-primary">
                       <UserPlus className="w-4 h-4" />
                       Créer votre compte membre
@@ -381,8 +433,11 @@ const InscriptionPage = () => {
                         <FormItem>
                           <FormLabel>Mot de passe *</FormLabel>
                           <FormControl>
-                            <Input type="password" placeholder="Min. 6 caractères" {...field} />
+                            <Input type="password" placeholder="Ex: Fitzone@2026" {...field} />
                           </FormControl>
+                          <FormDescription>
+                            Minimum 8 caractères avec au moins une lettre, un chiffre et un caractère spécial.
+                          </FormDescription>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -410,7 +465,24 @@ const InscriptionPage = () => {
                       <FormItem>
                         <FormLabel>CIN (Carte d'identité nationale)</FormLabel>
                         <FormControl>
-                          <Input placeholder="AB123456" {...field} />
+                            <Input placeholder="09912345" maxLength={8} {...field} />
+                        </FormControl>
+                          <FormDescription>
+                            Format obligatoire: 8 chiffres, préfixe 099, 188, 144 ou 044.
+                          </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="dateOfBirth"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Date de naissance (18+ obligatoire)</FormLabel>
+                        <FormControl>
+                          <Input type="date" {...field} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -450,10 +522,45 @@ const InscriptionPage = () => {
                       </FormItem>
                     )}
                   />
+
+                  <FormField
+                    control={form.control}
+                    name="profilePhoto"
+                    render={({ field: { onChange, value } }) => (
+                      <FormItem>
+                        <FormLabel>Photo de profil (optionnel)</FormLabel>
+                        <FormDescription>
+                          Téléchargez une photo de profil pour votre compte
+                        </FormDescription>
+                        <div className="space-y-2">
+                          <input
+                            id="profile-photo-upload"
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const files = e.target.files;
+                              if (files && files.length > 0) onChange(files);
+                            }}
+                          />
+                          <label
+                            htmlFor="profile-photo-upload"
+                            className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border rounded-lg cursor-pointer hover:border-primary/50 hover:bg-secondary/30 transition-colors"
+                          >
+                            <Camera className="w-10 h-10 text-muted-foreground mb-2" />
+                            <span className="text-sm text-muted-foreground">
+                              {value?.length ? value[0].name : "Cliquez pour sélectionner une photo de profil (optionnel)"}
+                            </span>
+                          </label>
+                        </div>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                 </div>
 
                 {/* Documents */}
-                <div className="space-y-4 border-t border-border pt-8">
+                <div className="form-section border-t-0">
                   <h2 className="font-display text-xl font-bold flex items-center gap-2">
                     <FileUp className="w-5 h-5 text-primary" />
                     Documents
@@ -530,7 +637,7 @@ const InscriptionPage = () => {
                 </div>
 
                 {/* Méthode de paiement */}
-                <div className="space-y-4 border-t border-border pt-8">
+                <div className="form-section border-t-0">
                   <h2 className="font-display text-xl font-bold flex items-center gap-2">
                     <CreditCard className="w-5 h-5 text-primary" />
                     Méthode de paiement
@@ -732,8 +839,8 @@ const InscriptionPage = () => {
 
           <p className="text-center text-sm text-muted-foreground mt-6">
             Vous avez déjà un compte ?{" "}
-            <Link to="/dashboard" className="text-primary hover:underline">
-              Accéder au Dashboard
+            <Link to="/login" className="text-primary hover:underline">
+              Se connecter
             </Link>
           </p>
         </div>

@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { useNotifications } from "@/contexts/NotificationsContext";
 import { useToast } from "@/hooks/use-toast";
-import { Bell } from "lucide-react";
 
 /**
  * Affiche une notification (toast) quand l'utilisateur entre dans son espace (admin, membre, coach)
@@ -40,12 +39,7 @@ export const NotificationToast = () => {
         ? `${notifications[0].label} (${notifications[0].count})`
         : `Vous avez ${totalCount} nouvelle(s) action(s) à consulter`;
       toast({
-        title: (
-          <span className="flex items-center gap-2">
-            <Bell className="w-4 h-4" />
-            Notifications
-          </span>
-        ),
+        title: "Notifications",
         description: message,
         duration: 5000,
       });

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { Dumbbell, LogIn } from "lucide-react";
+import { Dumbbell, LogIn, Sparkles, ShieldCheck, CalendarClock, Eye, EyeOff } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ const LoginPage = () => {
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname ?? "/";
@@ -67,72 +68,108 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background page-shell">
       <Navbar />
       <main className="pt-24 pb-20">
-        <div className="container mx-auto px-4 flex justify-center">
-          <div className="glass-card p-10 max-w-md w-full shadow-xl">
-            <div className="text-center mb-10">
-              <div className="w-20 h-20 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-5 shadow-[0_0_28px_hsl(43,73%,47%,0.25)]">
-                <Dumbbell className="w-10 h-10 text-primary-foreground" />
+        <div className="container mx-auto px-4">
+          <div className="max-w-5xl mx-auto grid gap-6 lg:grid-cols-[1.05fr_1.2fr]">
+            <aside className="surface-panel p-8 card-hover-lift animate-fade-in-up">
+              <div className="w-14 h-14 bg-primary rounded-xl flex items-center justify-center mb-5 shadow-[0_0_24px_hsl(43,73%,47%,0.28)]">
+                <Dumbbell className="w-7 h-7 text-primary-foreground" />
               </div>
-              <h1 className="font-display text-3xl font-bold tracking-tight">
-                Connexion à <span className="text-gradient-gold">FITZONE</span>
+              <p className="section-kicker mb-2">Connexion sécurisée</p>
+              <h1 className="section-title">
+                Bienvenue sur <span className="text-gradient-gold">FITZONE</span>
               </h1>
-              <p className="text-muted-foreground mt-3 text-sm">
-                Accédez à votre espace membre ou administration
+              <p className="section-subtitle mt-3 text-base md:text-lg leading-relaxed">
+                Accédez à vos réservations, votre abonnement et toutes les fonctionnalités de votre espace.
+              </p>
+              <div className="mt-6 rounded-2xl border border-primary/25 bg-primary/5 p-5 space-y-4">
+                <p className="text-sm md:text-base text-foreground/90 leading-relaxed">
+                  Votre progression, vos séances et vos informations restent centralisées dans un espace moderne,
+                  fluide et entièrement sécurisé pour vous accompagner au quotidien.
+                </p>
+                <div className="space-y-2.5 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2.5">
+                    <CalendarClock className="w-4 h-4 text-primary shrink-0" />
+                    <span>Réservations et planning accessibles en temps réel.</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                    <span>Suivi clair de votre abonnement et de votre activité.</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
+                    <span>Données protégées avec accès personnel sécurisé.</span>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            <div className="glass-card p-8 md:p-10 shadow-xl animate-fade-in-up" style={{ animationDelay: "120ms" }}>
+              <div className="text-center mb-8">
+                <h2 className="font-display text-3xl font-bold tracking-tight">Se connecter</h2>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  Email et mot de passe de votre compte FITZONE
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-6">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="exemple@fitzone.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">Mot de passe</Label>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                      aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <Link to="/forgot-password" className="text-xs text-primary hover:underline">
+                    Mot de passe oublié ?
+                  </Link>
+                </div>
+                <Button
+                  type="submit"
+                  className="w-full btn-primary-glow"
+                  disabled={isSubmitting}
+                >
+                  <LogIn className="w-4 h-4 mr-2" />
+                  {isSubmitting ? "Connexion..." : "Se connecter"}
+                </Button>
+              </form>
+
+              <p className="text-center text-sm text-muted-foreground mt-6">
+                Pas encore inscrit ?{" "}
+                <Link to="/inscription" className="text-primary hover:underline">
+                  S'inscrire maintenant
+                </Link>
               </p>
             </div>
-
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="exemple@fitzone.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Mot de passe</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <Button
-                type="submit"
-                className="w-full btn-primary-glow"
-                disabled={isSubmitting}
-              >
-                <LogIn className="w-4 h-4 mr-2" />
-                {isSubmitting ? "Connexion..." : "Se connecter"}
-              </Button>
-            </form>
-
-            <div className="mt-8 p-5 bg-secondary/50 rounded-2xl border border-border/50">
-              <p className="text-xs font-semibold text-muted-foreground mb-2">
-                Comptes de test (base de données)
-              </p>
-              <div className="space-y-1 text-xs text-muted-foreground">
-                <p><strong>Admin:</strong> admin@fitzone.com / admin123</p>
-                <p>Créez des membres et coaches via l’admin ou l’API.</p>
-              </div>
-            </div>
-
-            <p className="text-center text-sm text-muted-foreground mt-6">
-              Pas encore inscrit ?{" "}
-              <Link to="/inscription" className="text-primary hover:underline">
-                S'inscrire maintenant
-              </Link>
-            </p>
           </div>
         </div>
       </main>

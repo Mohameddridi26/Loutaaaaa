@@ -22,6 +22,35 @@ const ProtectedRoute = ({ children, requiredRole, allowedRoles, requireAuth, blo
     );
   }
 
+  // Vérifier l'âge pour les membres
+  if (user && user.role === "membre" && (requiredRole === "membre" || allowedRoles?.includes("membre"))) {
+    const dateOfBirth = (user as any).date_of_birth;
+    if (dateOfBirth) {
+      const birthDate = new Date(dateOfBirth);
+      const today = new Date();
+      let age = today.getFullYear() - birthDate.getFullYear();
+      const monthDiff = today.getMonth() - birthDate.getMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+        age--;
+      }
+      if (age < 18) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-background">
+            <div className="text-center space-y-4 p-8">
+              <h1 className="text-2xl font-bold text-foreground">Accès refusé</h1>
+              <p className="text-muted-foreground">
+                Vous devez avoir au moins 18 ans pour accéder à la plateforme FITZONE.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Veuillez contacter l'administrateur pour plus d'informations.
+              </p>
+            </div>
+          </div>
+        );
+      }
+    }
+  }
+
   // Bloquer les admins si blockAdmin est true
   if (blockAdmin && isAdmin) {
     return <Navigate to="/admin" replace />;

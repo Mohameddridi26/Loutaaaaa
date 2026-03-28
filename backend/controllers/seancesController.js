@@ -1,9 +1,16 @@
 const pool = require('../config/database');
 const { generateId, formatDate, formatTime, isPastDate, timeOverlaps } = require('../utils/helpers');
+const { cleanupPastSeances } = require('../services/seanceCleanupService');
 
 // Obtenir toutes les séances
 const getAllSeances = async (req, res) => {
   try {
+    try {
+      await cleanupPastSeances();
+    } catch (cleanupError) {
+      console.error('Erreur cleanupPastSeances (getAllSeances):', cleanupError.message);
+    }
+
     const { date, coach_id } = req.query;
 
     let query = `

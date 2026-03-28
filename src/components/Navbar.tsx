@@ -49,7 +49,13 @@ const Navbar = () => {
   ];
 
   const planningLink = user && !isCoach ? { name: "Planning", href: "/planning" } : null;
-  const adminLinks = isAdmin ? [{ name: "Admin", href: "/admin" }, { name: "Abonnements", href: "/abonnements" }] : [];
+  const adminLinks = isAdmin
+    ? [
+        { name: "Admin", href: "/admin" },
+        { name: "Dashboard", href: "/dashboard" },
+        { name: "Abonnements", href: "/abonnements" },
+      ]
+    : [];
   const scanBadgeLink = (isAdmin || isCoach) ? { name: "Scanner badge", href: "/scan-badge", icon: QrCode } : null;
   const memberLinks = isMembreActif && !isEspaceMembre ? [{ name: "Espace Membre", href: "/espace-membre" }] : [];
   const coachLinks = isCoach && !isEspaceCoach ? [{ name: "Espace Coach", href: "/espace-coach" }] : [];
@@ -96,7 +102,7 @@ const Navbar = () => {
             </span>
           </Link>
 
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden md:flex flex-1 justify-center items-center gap-5 mx-4">
             {navLinks.map((link) => {
               const Icon = "icon" in link ? (link.icon as LucideIcon | undefined) : undefined;
               const label = ("short" in link ? link.short : link.name) as string;
@@ -119,7 +125,7 @@ const Navbar = () => {
                         ? () => setIsOpen(false)
                         : undefined
                   }
-                  className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors duration-200 md:gap-2 md:text-base pb-0.5 nav-link-underline ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-sm font-medium transition-colors duration-200 md:text-base nav-link-underline ${
                     isActive(link.href)
                       ? "text-primary active-underline"
                       : "text-muted-foreground hover:text-foreground"

@@ -24,6 +24,38 @@ async function runMigrations() {
     console.error('Migration:', e.message);
   }
 
+  // Users : date_of_birth + profile_photo_path (photo membre persistée après refresh)
+  try {
+    const [dobCols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'date_of_birth'`
+    );
+    if (dobCols.length === 0) {
+      await pool.execute('ALTER TABLE users ADD COLUMN date_of_birth DATE NULL');
+      console.log('Migration 004: date_of_birth ajouté à users');
+    }
+
+    const [photoCols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'profile_photo_path'`
+    );
+    if (photoCols.length === 0) {
+      await pool.execute('ALTER TABLE users ADD COLUMN profile_photo_path VARCHAR(500) NULL');
+      console.log('Migration 004: profile_photo_path ajouté à users');
+    }
+
+    const [idxRows] = await pool.execute(
+      `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_date_of_birth'`
+    );
+    if (idxRows.length === 0) {
+      await pool.execute('CREATE INDEX idx_date_of_birth ON users(date_of_birth)');
+      console.log('Migration 004: index idx_date_of_birth créé');
+    }
+  } catch (e) {
+    console.error('Migration users profil/date_naissance:', e.message);
+  }
+
   // Seed tarifs par défaut si la table est vide (données depuis la base)
   try {
     const [rows] = await pool.execute('SELECT COUNT(*) as n FROM tarifs');
