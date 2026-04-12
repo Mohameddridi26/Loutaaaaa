@@ -115,12 +115,10 @@ export const methodesPaiementConfig: Record<
 > = {
   carte_bancaire: {
     label: "Carte bancaire",
-    description: "Paiement par carte (CB, Visa, Mastercard)",
+    description: "Paiement par carte via Paymee",
     contraintes: [
-      "Numéro : 13 à 19 chiffres (sans espaces)",
-      "Date d'expiration : MM/AA (ex. 12/28)",
-      "CVV : 3 ou 4 chiffres au dos de la carte",
-      "Nom du titulaire obligatoire",
+      "Vous serez redirigé vers la page Paymee pour compléter le paiement.",
+      "Aucune donnée de carte n'est stockée sur le site.",
     ],
   },
   virement: {

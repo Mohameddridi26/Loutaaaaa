@@ -247,6 +247,33 @@ const AdminPage = () => {
 
   const getNomCompletCoach = (coach: Coach) => `${coach.prenom} ${coach.nom}`.trim();
 
+  const getActivitesPourCoach = (coachNom: string): SportId[] => {
+    const allActivites = Object.keys(coursData) as SportId[];
+    const coach = coachs.find((c) => getNomCompletCoach(c) === coachNom);
+    if (!coach || !Array.isArray(coach.specialites) || coach.specialites.length === 0) {
+      return allActivites;
+    }
+
+    const specialitesCoach = coach.specialites
+      .map((s) => String(s).trim().toLowerCase())
+      .filter(Boolean);
+
+    const activitesFiltrees = allActivites.filter((activite) => {
+      const specialiteRequise = mappingActiviteSpecialite[activite];
+      return specialitesCoach.includes(String(specialiteRequise).toLowerCase());
+    });
+
+    return activitesFiltrees.length > 0 ? activitesFiltrees : allActivites;
+  };
+
+  const activitesDisponiblesPourCoach = nouvelleSeance.coach
+    ? getActivitesPourCoach(nouvelleSeance.coach)
+    : (Object.keys(coursData) as SportId[]);
+
+  const activitesAffichees = activitesDisponiblesPourCoach.includes(nouvelleSeance.activite)
+    ? activitesDisponiblesPourCoach
+    : [nouvelleSeance.activite, ...activitesDisponiblesPourCoach];
+
   const ouvrirDialogCoach = (coach?: Coach) => {
     if (coach) {
       setCoachEnEdition(coach);
@@ -1547,9 +1574,9 @@ const AdminPage = () => {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {Object.values(coursData).map((cours) => (
-                          <SelectItem key={cours.id} value={cours.id}>
-                            {cours.nom}
+                        {activitesAffichees.map((activiteId) => (
+                          <SelectItem key={activiteId} value={activiteId}>
+                            {coursData[activiteId].nom}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1561,7 +1588,14 @@ const AdminPage = () => {
                     <Select
                       value={nouvelleSeance.coach}
                       onValueChange={(v) => {
-                        setNouvelleSeance((prev) => ({ ...prev, coach: v }));
+                        const activitesCoach = getActivitesPourCoach(v);
+                        setNouvelleSeance((prev) => ({
+                          ...prev,
+                          coach: v,
+                          activite: activitesCoach.includes(prev.activite)
+                            ? prev.activite
+                            : activitesCoach[0] ?? prev.activite,
+                        }));
                         setConflitDetecte(null);
                         // Vérifier le conflit après un court délai
                         setTimeout(() => {

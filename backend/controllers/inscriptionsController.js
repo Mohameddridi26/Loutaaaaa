@@ -1,5 +1,54 @@
 const pool = require('../config/database');
+const bcrypt = require('bcrypt');
 const { generateId, formatDate, calculateEndDate } = require('../utils/helpers');
+
+const PASSWORD_POLICY_REGEX = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
+const CIN_POLICY_REGEX = /^(044|099|144|188)\d{5}$/;
+const TELEPHONE_POLICY_REGEX = /^[9524]\d{7}$/;
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function normalizeCin(cin) {
+  return String(cin || '').replace(/\D/g, '');
+}
+
+function normalizeTelephone(telephone) {
+  return String(telephone || '').replace(/\D/g, '');
+}
+
+function buildDuplicateMessage(field) {
+  if (field === 'email') return 'Cet email est déjà utilisé';
+  if (field === 'telephone') return 'Ce numéro de téléphone est déjà utilisé';
+  if (field === 'cin') return 'Ce CIN est déjà utilisé';
+  return 'Une donnée est déjà utilisée';
+}
+
+function parseJsonSafe(value) {
+  if (!value) return {};
+  if (typeof value === 'object') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
+}
+
+function normalizePaymentStatus(rawStatus) {
+  if (rawStatus === true || rawStatus === 1) return true;
+  if (rawStatus === false || rawStatus === 0) return false;
+  const text = String(rawStatus || '').trim().toLowerCase();
+  if (['1', 'true', 'success', 'paid'].includes(text)) return true;
+  if (['0', 'false', 'failed', 'cancelled', 'canceled'].includes(text)) return false;
+  return null;
+}
+
+function toWorkflowStatus(statut) {
+  if (statut === 'valide') return 'APPROVED';
+  if (statut === 'rejete') return 'REJECTED';
+  return 'PENDING';
+}
 
 // Documents du membre connecté (inscription validée avec chemins)
 const getMyDocuments = async (req, res) => {
@@ -172,6 +221,399 @@ const createInscription = async (req, res) => {
   }
 };
 
+// Créer automatiquement un dossier après paiement Paymee confirmé (webhook validé)
+const createInscriptionAfterPayment = async (req, res) => {
+  let connection;
+  try {
+    const paymentToken = String(req.body?.payment_token || req.body?.paymee_token || '').trim();
+    const inscription = req.body?.inscription && typeof req.body.inscription === 'object'
+      ? req.body.inscription
+      : null;
+
+    console.log('Inscription creation requested:', {
+      payment_token: paymentToken || null,
+      email: inscription?.email || null,
+    });
+
+    if (!paymentToken || !inscription) {
+      return res.status(400).json({
+        success: false,
+        message: 'payment_token et inscription sont requis.',
+      });
+    }
+
+    const nom = String(inscription.nom || '').trim();
+    const prenom = String(inscription.prenom || '').trim();
+    const email = normalizeEmail(inscription.email);
+    const password = String(inscription.password || '');
+    const telephone = normalizeTelephone(inscription.telephone);
+    const cin = normalizeCin(inscription.cin);
+    const dateOfBirth = String(inscription.dateOfBirth || '').trim();
+    const typeAbonnementDemande = inscription.typeAbonnementDemande
+      ? String(inscription.typeAbonnementDemande)
+      : null;
+
+    if (!nom || !prenom || !email || !password || !telephone || !cin || !dateOfBirth) {
+      return res.status(400).json({
+        success: false,
+        message: 'Champs inscription manquants.',
+      });
+    }
+
+    if (!PASSWORD_POLICY_REGEX.test(password)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Mot de passe invalide.',
+      });
+    }
+
+    if (!TELEPHONE_POLICY_REGEX.test(telephone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Téléphone invalide.',
+      });
+    }
+
+    if (!CIN_POLICY_REGEX.test(cin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'CIN invalide.',
+      });
+    }
+
+    const birthDate = new Date(dateOfBirth);
+    if (Number.isNaN(birthDate.getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date de naissance invalide.',
+      });
+    }
+
+    let age = new Date().getFullYear() - birthDate.getFullYear();
+    const monthDiff = new Date().getMonth() - birthDate.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && new Date().getDate() < birthDate.getDate())) {
+      age -= 1;
+    }
+    if (age < 18) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vous devez avoir au moins 18 ans pour vous inscrire.',
+      });
+    }
+
+    const [paymentRows] = await pool.execute(
+      `SELECT id, user_id, inscription_id, montant, details_json
+       FROM paiements
+       WHERE JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.paymee.token')) = ?
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [paymentToken]
+    );
+
+    if (!paymentRows || paymentRows.length === 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'Paiement non confirmé pour le moment. Réessayez dans quelques secondes.',
+      });
+    }
+
+    const paymentRow = paymentRows[0];
+    const paymentDetails = parseJsonSafe(paymentRow.details_json);
+    const paymeeDetails = paymentDetails.paymee || {};
+    const paymentStatus = normalizePaymentStatus(paymeeDetails.payment_status);
+
+    if (paymentStatus !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Paiement non validé.',
+      });
+    }
+
+    const paymentEmail = normalizeEmail(paymeeDetails.email || paymentDetails?.raw?.email);
+    if (paymentEmail && paymentEmail !== email) {
+      return res.status(403).json({
+        success: false,
+        message: 'Le paiement ne correspond pas à cet email.',
+      });
+    }
+
+    const requestedAmount = Number(req.body?.amount);
+    const paidAmountRaw = Number(paymeeDetails.amount || paymentDetails?.raw?.amount || paymentRow.montant || 0);
+    const paidAmount = Number.isFinite(paidAmountRaw) && paidAmountRaw > 0
+      ? Number(paidAmountRaw.toFixed(3))
+      : null;
+
+    if (
+      Number.isFinite(requestedAmount) &&
+      requestedAmount > 0 &&
+      paidAmount != null &&
+      Math.abs(requestedAmount - paidAmount) > 0.01
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Montant payé différent du montant attendu.',
+      });
+    }
+
+    if (paymentRow.inscription_id) {
+      const [existingInscriptions] = await pool.execute(
+        'SELECT id, statut FROM inscriptions WHERE id = ? LIMIT 1',
+        [paymentRow.inscription_id]
+      );
+      if (existingInscriptions.length > 0) {
+        return res.json({
+          success: true,
+          message: 'Dossier déjà soumis.',
+          status: toWorkflowStatus(existingInscriptions[0].statut),
+          inscription_id: existingInscriptions[0].id,
+          user_id: paymentRow.user_id || null,
+        });
+      }
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const profilePhotoPath = inscription.profilePhotoPath ? String(inscription.profilePhotoPath) : null;
+    const photoPath = inscription.photoPath ? String(inscription.photoPath) : null;
+    const certificatMedicalPath = inscription.certificatMedicalPath ? String(inscription.certificatMedicalPath) : null;
+    const assurancePath = inscription.assurancePath ? String(inscription.assurancePath) : null;
+
+    let userId = paymentRow.user_id || null;
+
+    if (!userId) {
+      const [existingUsers] = await connection.execute(
+        'SELECT id, role, statut_membre FROM users WHERE LOWER(email) = ? LIMIT 1',
+        [email]
+      );
+
+      if (existingUsers.length > 0) {
+        const existingUser = existingUsers[0];
+        if (existingUser.role !== 'membre') {
+          await connection.rollback();
+          return res.status(409).json({
+            success: false,
+            message: 'Cet email est déjà utilisé.',
+          });
+        }
+        if (existingUser.statut_membre === 'ACTIF') {
+          await connection.rollback();
+          return res.status(409).json({
+            success: false,
+            message: 'Ce compte membre est déjà actif.',
+          });
+        }
+        userId = existingUser.id;
+      } else {
+        const [duplicateUsers] = await connection.execute(
+          `SELECT id, email, telephone, cin
+           FROM users
+           WHERE telephone = ? OR cin = ?
+           LIMIT 1`,
+          [telephone, cin]
+        );
+
+        if (duplicateUsers.length > 0) {
+          const duplicateUser = duplicateUsers[0];
+          const duplicateField = String(duplicateUser.telephone ?? '') === String(telephone)
+            ? 'telephone'
+            : 'cin';
+
+          await connection.rollback();
+          return res.status(409).json({
+            success: false,
+            message: buildDuplicateMessage(duplicateField),
+          });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+        userId = generateId('user');
+        await connection.execute(
+          `INSERT INTO users (
+            id, nom, prenom, email, password, role, telephone, cin, statut_membre, date_of_birth, profile_photo_path
+          ) VALUES (?, ?, ?, ?, ?, 'membre', ?, ?, 'EN_ATTENTE', ?, ?)`,
+          [userId, nom, prenom, email, hashedPassword, telephone, cin, dateOfBirth, profilePhotoPath]
+        );
+      }
+    }
+
+    const inscriptionId = paymentRow.inscription_id || generateId('ins');
+    const dateSoumission = formatDate(new Date());
+    const hasPhoto = Boolean(inscription.photo);
+    const hasCertificat = Boolean(inscription.certificatMedical);
+    const hasAssurance = Boolean(inscription.assurance);
+    const piecesManquantes = [];
+    if (!hasCertificat) piecesManquantes.push('Certificat médical');
+    if (!hasAssurance) piecesManquantes.push('Assurance');
+    if (!hasPhoto) piecesManquantes.push('Photo');
+    const statut = piecesManquantes.length > 0 ? 'en_attente_pieces' : 'en_attente_validation';
+
+    if (paymentRow.inscription_id) {
+      await connection.execute(
+        `UPDATE inscriptions
+         SET user_id = ?, nom = ?, prenom = ?, email = ?, telephone = ?, cin = ?,
+             date_soumission = ?, statut = ?,
+             certificat_medical = ?, assurance = ?, photo = ?,
+             type_abonnement_demande = ?, methode_paiement = ?,
+             photo_path = ?, certificat_medical_path = ?, assurance_path = ?
+         WHERE id = ?`,
+        [
+          userId,
+          nom,
+          prenom,
+          email,
+          telephone,
+          cin,
+          dateSoumission,
+          statut,
+          hasCertificat ? 1 : 0,
+          hasAssurance ? 1 : 0,
+          hasPhoto ? 1 : 0,
+          typeAbonnementDemande,
+          'carte_bancaire',
+          photoPath,
+          certificatMedicalPath,
+          assurancePath,
+          inscriptionId,
+        ]
+      );
+      await connection.execute('DELETE FROM inscription_pieces_manquantes WHERE inscription_id = ?', [inscriptionId]);
+    } else {
+      try {
+        await connection.execute(
+          `INSERT INTO inscriptions (
+            id, user_id, nom, prenom, email, telephone, cin,
+            date_soumission, statut,
+            certificat_medical, assurance, photo,
+            type_abonnement_demande, methode_paiement,
+            photo_path, certificat_medical_path, assurance_path
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            inscriptionId,
+            userId,
+            nom,
+            prenom,
+            email,
+            telephone,
+            cin,
+            dateSoumission,
+            statut,
+            hasCertificat ? 1 : 0,
+            hasAssurance ? 1 : 0,
+            hasPhoto ? 1 : 0,
+            typeAbonnementDemande,
+            'carte_bancaire',
+            photoPath,
+            certificatMedicalPath,
+            assurancePath,
+          ]
+        );
+      } catch (insertError) {
+        if (String(insertError.message || '').toLowerCase().includes('unknown column')) {
+          await connection.execute(
+            `INSERT INTO inscriptions (
+              id, user_id, nom, prenom, email, telephone, cin,
+              date_soumission, statut,
+              certificat_medical, assurance, photo,
+              type_abonnement_demande, methode_paiement
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              inscriptionId,
+              userId,
+              nom,
+              prenom,
+              email,
+              telephone,
+              cin,
+              dateSoumission,
+              statut,
+              hasCertificat ? 1 : 0,
+              hasAssurance ? 1 : 0,
+              hasPhoto ? 1 : 0,
+              typeAbonnementDemande,
+              'carte_bancaire',
+            ]
+          );
+        } else {
+          throw insertError;
+        }
+      }
+    }
+
+    for (const piece of piecesManquantes) {
+      await connection.execute(
+        'INSERT INTO inscription_pieces_manquantes (inscription_id, piece) VALUES (?, ?)',
+        [inscriptionId, piece]
+      );
+    }
+
+    const mergedDetails = {
+      ...paymentDetails,
+      paymee: {
+        ...paymeeDetails,
+        token: paymentToken,
+        payment_status: true,
+        transaction_id: req.body?.transaction_id || paymeeDetails.transaction_id || null,
+        order_id: req.body?.order_id || paymeeDetails.order_id || null,
+        amount: paidAmount || paymeeDetails.amount || requestedAmount || null,
+        email,
+      },
+      workflow: {
+        status: 'PENDING',
+        user_id: userId,
+        inscription_id: inscriptionId,
+        submitted_at: new Date().toISOString(),
+      },
+    };
+
+    const finalAmountCandidate = paidAmount || (Number.isFinite(requestedAmount) && requestedAmount > 0 ? requestedAmount : Number(paymentRow.montant || 0));
+    const finalAmount = Number.isFinite(finalAmountCandidate) && finalAmountCandidate > 0
+      ? Number(finalAmountCandidate.toFixed(3))
+      : null;
+
+    await connection.execute(
+      `UPDATE paiements
+       SET user_id = ?, inscription_id = ?, montant = COALESCE(?, montant), details_json = ?
+       WHERE id = ?`,
+      [userId, inscriptionId, finalAmount, JSON.stringify(mergedDetails), paymentRow.id]
+    );
+
+    await connection.commit();
+
+    console.log('Inscription created:', {
+      inscription_id: inscriptionId,
+      user_id: userId,
+      status: 'PENDING',
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Dossier soumis. En attente de validation admin.',
+      status: 'PENDING',
+      user_id: userId,
+      inscription_id: inscriptionId,
+    });
+  } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+        // Ignore rollback errors
+      }
+    }
+    console.error('Erreur createInscriptionAfterPayment:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Erreur serveur',
+      error: error.message,
+    });
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+};
+
 // Valider une inscription (admin)
 const validateInscription = async (req, res) => {
   try {
@@ -290,6 +732,7 @@ module.exports = {
   getMyDocuments,
   getAllInscriptions,
   createInscription,
+  createInscriptionAfterPayment,
   validateInscription,
   rejectInscription
 };

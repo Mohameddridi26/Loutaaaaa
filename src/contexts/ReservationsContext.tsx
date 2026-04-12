@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import type { Reservation } from "@/lib/reservations";
-import { api } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 
 interface ReservationsContextType {
   reservations: Reservation[];
@@ -49,6 +49,13 @@ export const ReservationsProvider = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<string | null>(null);
 
   const refetch = useCallback(async (params?: { user_id?: string; seance_id?: string }) => {
+    if (!getToken()) {
+      setReservations([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {

@@ -36,6 +36,7 @@ const coachIaRoutes = require('./routes/coachIa');
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/inscriptions', inscriptionsRoutes);
+app.use('/api/inscription', inscriptionsRoutes);
 app.use('/api/abonnements', abonnementsRoutes);
 app.use('/api/seances', seancesRoutes);
 app.use('/api/reservations', reservationsRoutes);

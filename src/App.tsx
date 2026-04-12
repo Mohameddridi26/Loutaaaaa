@@ -29,8 +29,13 @@ import LoginPage from "./pages/LoginPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import CoursDescriptionPage from "./pages/CoursDescriptionPage";
 import PaiementAbonnementPage from "./pages/PaiementAbonnementPage";
+import PaymentSuccessPage from "./pages/PaymentSuccessPage";
+import PaymentCancelPage from "./pages/PaymentCancelPage";
+import WaitingApprovalPage from "./pages/WaitingApprovalPage";
 import DemandesInscriptionPage from "./pages/DemandesInscriptionPage";
 import ScanBadgePage from "./pages/ScanBadgePage";
+import PrivacyPolicyPage from "./pages/PrivacyPolicyPage";
+import TermsOfUsePage from "./pages/TermsOfUsePage";
 import NotFound from "./pages/NotFound";
 import { NotificationToast } from "./components/NotificationToast";
 import FloatingCoachButton from "./components/FloatingCoachButton";
@@ -53,7 +58,7 @@ const App = () => (
                         <TooltipProvider>
           <Toaster />
           <Sonner />
-          <BrowserRouter>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <NotificationToast />
           <FloatingCoachButton />
           <Routes>
@@ -143,6 +148,12 @@ const App = () => (
                 </ProtectedRoute>
               }
             />
+            <Route path="/payment-success" element={<PaymentSuccessPage />} />
+            <Route path="/payment-cancel" element={<PaymentCancelPage />} />
+            <Route path="/payment-fail" element={<PaymentCancelPage />} />
+            <Route path="/waiting-approval" element={<WaitingApprovalPage />} />
+            <Route path="/politique-confidentialite" element={<PrivacyPolicyPage />} />
+            <Route path="/conditions-utilisation" element={<TermsOfUsePage />} />
             <Route
               path="/dashboard"
               element={

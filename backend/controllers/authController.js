@@ -17,10 +17,101 @@ const {
 const PASSWORD_POLICY_REGEX = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const CIN_POLICY_REGEX = /^(044|099|144|188)\d{5}$/;
 const TELEPHONE_POLICY_REGEX = /^[9524]\d{7}$/;
+const LOGIN_LOCK_BASE_MINUTES = 5;
+const LOGIN_LOCK_MAX_MINUTES = 24 * 60;
 
 const isStrongPassword = (password) => PASSWORD_POLICY_REGEX.test(String(password ?? ''));
 const normalizeCin = (cin) => String(cin ?? '').replace(/\D/g, '');
 const normalizeTelephone = (telephone) => String(telephone ?? '').replace(/\D/g, '');
+const normalizeLoginEmail = (email) => String(email ?? '').trim().toLowerCase();
+const normalizeRegisterEmail = (email) => String(email ?? '').trim().toLowerCase();
+
+const buildDuplicateMessage = (field) => {
+  if (field === 'email') return 'Cet email est déjà utilisé';
+  if (field === 'telephone') return 'Ce numéro de téléphone est déjà utilisé';
+  if (field === 'cin') return 'Ce CIN est déjà utilisé';
+  return 'Une donnée est déjà utilisée';
+};
+
+const findDuplicateUser = async ({ email, telephone, cin }, excludeUserId = null) => {
+  const clauses = [];
+  const params = [];
+
+  if (email) {
+    clauses.push('LOWER(email) = ?');
+    params.push(normalizeRegisterEmail(email));
+  }
+  if (telephone) {
+    clauses.push('telephone = ?');
+    params.push(telephone);
+  }
+  if (cin) {
+    clauses.push('cin = ?');
+    params.push(cin);
+  }
+
+  if (clauses.length === 0) return null;
+
+  let query = `SELECT id, email, telephone, cin FROM users WHERE (${clauses.join(' OR ')})`;
+  if (excludeUserId) {
+    query += ' AND id != ?';
+    params.push(excludeUserId);
+  }
+  query += ' LIMIT 1';
+
+  const [rows] = await pool.execute(query, params);
+  if (rows.length === 0) return null;
+
+  const row = rows[0];
+  if (email && normalizeRegisterEmail(row.email) === normalizeRegisterEmail(email)) return 'email';
+  if (telephone && String(row.telephone ?? '') === String(telephone)) return 'telephone';
+  if (cin && String(row.cin ?? '') === String(cin)) return 'cin';
+  return 'email';
+};
+
+const getLockMinutesForAttempts = (failedAttempts) => {
+  if (failedAttempts < 5) return 0;
+  const escalationStep = failedAttempts - 5;
+  return Math.min(LOGIN_LOCK_BASE_MINUTES * (2 ** escalationStep), LOGIN_LOCK_MAX_MINUTES);
+};
+
+const getLoginAttemptState = async (email) => {
+  const [rows] = await pool.execute(
+    'SELECT failed_attempts, lock_until FROM auth_login_attempts WHERE email = ?',
+    [email]
+  );
+  if (rows.length === 0) {
+    return { failedAttempts: 0, lockUntil: null };
+  }
+  return {
+    failedAttempts: Number(rows[0].failed_attempts ?? 0),
+    lockUntil: rows[0].lock_until ? new Date(rows[0].lock_until) : null,
+  };
+};
+
+const recordFailedLoginAttempt = async (email, currentFailedAttempts) => {
+  const failedAttempts = Number(currentFailedAttempts ?? 0) + 1;
+  const lockMinutes = getLockMinutesForAttempts(failedAttempts);
+  const lockUntil = lockMinutes > 0
+    ? new Date(Date.now() + lockMinutes * 60 * 1000)
+    : null;
+
+  await pool.execute(
+    `INSERT INTO auth_login_attempts (email, failed_attempts, lock_until)
+     VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       failed_attempts = VALUES(failed_attempts),
+       lock_until = VALUES(lock_until),
+       updated_at = CURRENT_TIMESTAMP`,
+    [email, failedAttempts, lockUntil]
+  );
+
+  return { failedAttempts, lockMinutes, lockUntil };
+};
+
+const resetLoginAttempts = async (email) => {
+  await pool.execute('DELETE FROM auth_login_attempts WHERE email = ?', [email]);
+};
 
 const passwordPolicyMessage =
   'Le mot de passe doit contenir au minimum 8 caractères, avec au moins une lettre, un chiffre et un caractère spécial';
@@ -41,21 +132,40 @@ const buildResetCodeEmailHtml = (prenom, resetCode, ttlMinutes) => `
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = normalizeLoginEmail(email);
 
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Email et mot de passe requis'
       });
     }
 
+    const attemptState = await getLoginAttemptState(normalizedEmail);
+    if (attemptState.lockUntil && attemptState.lockUntil > new Date()) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((attemptState.lockUntil.getTime() - Date.now()) / 1000));
+      return res.status(429).json({
+        success: false,
+        message: 'Compte temporairement verrouillé après plusieurs échecs. Réessayez plus tard.',
+        retryAfterSeconds,
+      });
+    }
+
     // Chercher l'utilisateur
     const [users] = await pool.execute(
       'SELECT * FROM users WHERE email = ?',
-      [email]
+      [normalizedEmail]
     );
 
     if (users.length === 0) {
+      const failed = await recordFailedLoginAttempt(normalizedEmail, attemptState.failedAttempts);
+      if (failed.lockMinutes > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Trop de tentatives. Compte verrouillé pendant ${failed.lockMinutes} minute(s).`,
+          retryAfterSeconds: failed.lockMinutes * 60,
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Email ou mot de passe incorrect'
@@ -77,17 +187,35 @@ const login = async (req, res) => {
       isValidPassword = await bcrypt.compare(String(password), storedPassword);
     } catch (err) {
       console.error('Erreur bcrypt compare:', err.message);
+      const failed = await recordFailedLoginAttempt(normalizedEmail, attemptState.failedAttempts);
+      if (failed.lockMinutes > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Trop de tentatives. Compte verrouillé pendant ${failed.lockMinutes} minute(s).`,
+          retryAfterSeconds: failed.lockMinutes * 60,
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Email ou mot de passe incorrect'
       });
     }
     if (!isValidPassword) {
+      const failed = await recordFailedLoginAttempt(normalizedEmail, attemptState.failedAttempts);
+      if (failed.lockMinutes > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Trop de tentatives. Compte verrouillé pendant ${failed.lockMinutes} minute(s).`,
+          retryAfterSeconds: failed.lockMinutes * 60,
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Email ou mot de passe incorrect'
       });
     }
+
+    await resetLoginAttempts(normalizedEmail);
 
     // Générer le token
     const token = generateToken({
@@ -133,10 +261,11 @@ const login = async (req, res) => {
 const register = async (req, res) => {
   try {
     const { nom, prenom, email, password, telephone, cin, dateOfBirth, profilePhotoPath } = req.body;
+    const normalizedEmail = normalizeRegisterEmail(email);
     const normalizedCin = normalizeCin(cin);
     const normalizedTelephone = normalizeTelephone(telephone);
 
-    if (!nom || !prenom || !email || !password) {
+    if (!nom || !prenom || !normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Nom, prénom, email et mot de passe requis'
@@ -195,11 +324,11 @@ const register = async (req, res) => {
       }
     }
 
-    const [existing] = await pool.execute('SELECT id FROM users WHERE email = ?', [email]);
-    if (existing.length > 0) {
+    const duplicateField = await findDuplicateUser({ email: normalizedEmail, telephone: normalizedTelephone, cin: normalizedCin });
+    if (duplicateField) {
       return res.status(400).json({
         success: false,
-        message: 'Cet email est déjà utilisé'
+        message: buildDuplicateMessage(duplicateField)
       });
     }
 
@@ -210,7 +339,7 @@ const register = async (req, res) => {
     await pool.execute(
       `INSERT INTO users (id, nom, prenom, email, password, role, telephone, cin, statut_membre)
        VALUES (?, ?, ?, ?, ?, 'membre', ?, ?, 'EN_ATTENTE')`,
-      [userId, nom, prenom, email, hashedPassword, normalizedTelephone, normalizedCin]
+      [userId, nom, prenom, normalizedEmail, hashedPassword, normalizedTelephone, normalizedCin]
     );
 
     // Essayer de mettre à jour les champs optionnels (si les colonnes existent)
@@ -243,7 +372,7 @@ const register = async (req, res) => {
 
     const token = generateToken({
       id: userId,
-      email,
+      email: normalizedEmail,
       role: 'membre'
     });
 
@@ -255,7 +384,7 @@ const register = async (req, res) => {
         id: userId,
         nom,
         prenom,
-        email,
+        email: normalizedEmail,
         role: 'membre',
         statut_membre: 'EN_ATTENTE',
         numero_membre: null,

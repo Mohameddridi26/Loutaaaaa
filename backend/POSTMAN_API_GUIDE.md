@@ -1,11 +1,11 @@
-# Guide API Postman - Backend FITZONE
+﻿# Guide API Postman - Backend FITZONE
 
 ## Configuration de base
-- **Base URL**: `http://localhost:3000`
+- **Base URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev`
 - **Port**: `3000`
 
 ## Authentification
-La plupart des endpoints nécessitent un token JWT dans le header :
+La plupart des endpoints nÃ©cessitent un token JWT dans le header :
 ```
 Authorization: Bearer VOTRE_TOKEN_ICI
 ```
@@ -14,11 +14,11 @@ Pour obtenir un token, utilisez d'abord l'endpoint `/api/auth/login`
 
 ---
 
-## 🔐 AUTHENTIFICATION (`/api/auth`)
+## ðŸ” AUTHENTIFICATION (`/api/auth`)
 
 ### 1. Login (Connexion)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/auth/login`
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/auth/login`
 - **Auth**: Aucune
 - **Body** (JSON):
 ```json
@@ -27,11 +27,11 @@ Pour obtenir un token, utilisez d'abord l'endpoint `/api/auth/login`
   "password": "admin123"
 }
 ```
-- **Réponse**: Retourne un token JWT et les données utilisateur
+- **RÃ©ponse**: Retourne un token JWT et les donnÃ©es utilisateur
 
 ### 2. Obtenir le profil utilisateur
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/auth/me`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/auth/me`
 - **Auth**: Bearer Token requis
 - **Headers**:
 ```
@@ -40,51 +40,51 @@ Authorization: Bearer VOTRE_TOKEN
 
 ---
 
-## 👥 UTILISATEURS (`/api/users`)
+## ðŸ‘¥ UTILISATEURS (`/api/users`)
 
 ### 1. Obtenir tous les utilisateurs (Admin seulement)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/users`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/users`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ### 2. Obtenir un utilisateur par ID
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/users/:id`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/users/:id`
 - **Auth**: Bearer Token requis
-- **Exemple**: `http://localhost:3000/api/users/admin-1`
+- **Exemple**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/users/admin-1`
 
-### 3. Mettre à jour un utilisateur
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/users/:id`
+### 3. Mettre Ã  jour un utilisateur
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/users/:id`
 - **Auth**: Bearer Token requis
 - **Body** (JSON):
 ```json
 {
   "nom": "Nouveau Nom",
-  "prenom": "Nouveau Prénom",
+  "prenom": "Nouveau PrÃ©nom",
   "telephone": "0612345678",
   "cin": "AB123456"
 }
 ```
 
 ### 4. Supprimer un utilisateur (Admin seulement)
-- **Méthode**: `DELETE`
-- **URL**: `http://localhost:3000/api/users/:id`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `DELETE`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/users/:id`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ---
 
-## 💰 TARIFS (`/api/tarifs`)
+## ðŸ’° TARIFS (`/api/tarifs`)
 
 ### 1. Obtenir tous les tarifs (Public)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/tarifs`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/tarifs`
 - **Auth**: Aucune
 
-### 2. Créer un tarif (Admin seulement)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/tarifs`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 2. CrÃ©er un tarif (Admin seulement)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/tarifs`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -94,16 +94,16 @@ Authorization: Bearer VOTRE_TOKEN
   "description": "Abonnement d'une semaine",
   "popular": false,
   "features": [
-    "Accès à la salle",
+    "AccÃ¨s Ã  la salle",
     "Cours collectifs"
   ]
 }
 ```
 
-### 3. Mettre à jour un tarif (Admin seulement)
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/tarifs/:id`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 3. Mettre Ã  jour un tarif (Admin seulement)
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/tarifs/:id`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -114,7 +114,7 @@ Authorization: Bearer VOTRE_TOKEN
   "popular": true,
   "actif": true,
   "features": [
-    "Accès illimité",
+    "AccÃ¨s illimitÃ©",
     "Cours collectifs",
     "Vestiaires"
   ]
@@ -123,11 +123,11 @@ Authorization: Bearer VOTRE_TOKEN
 
 ---
 
-## 📝 INSCRIPTIONS (`/api/inscriptions`)
+## ðŸ“ INSCRIPTIONS (`/api/inscriptions`)
 
-### 1. Créer une inscription (Public)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/inscriptions`
+### 1. CrÃ©er une inscription (Public)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/inscriptions`
 - **Auth**: Aucune
 - **Body** (JSON):
 ```json
@@ -146,39 +146,39 @@ Authorization: Bearer VOTRE_TOKEN
 ```
 
 ### 2. Obtenir toutes les inscriptions (Admin seulement)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/inscriptions`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/inscriptions`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ### 3. Valider une inscription (Admin seulement)
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/inscriptions/:id/validate`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/inscriptions/:id/validate`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ### 4. Rejeter une inscription (Admin seulement)
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/inscriptions/:id/reject`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/inscriptions/:id/reject`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ---
 
-## 🎫 ABONNEMENTS (`/api/abonnements`)
+## ðŸŽ« ABONNEMENTS (`/api/abonnements`)
 
 ### 1. Obtenir tous les abonnements (Admin seulement)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/abonnements`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/abonnements`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ### 2. Obtenir l'abonnement d'un membre
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/abonnements/user/:userId`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/abonnements/user/:userId`
 - **Auth**: Bearer Token requis
-- **Exemple**: `http://localhost:3000/api/abonnements/user/user-123`
+- **Exemple**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/abonnements/user/user-123`
 
-### 3. Créer un abonnement (Admin seulement)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/abonnements`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 3. CrÃ©er un abonnement (Admin seulement)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/abonnements`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -190,8 +190,8 @@ Authorization: Bearer VOTRE_TOKEN
 ```
 
 ### 4. Renouveler un abonnement
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/abonnements/:id/renew`
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/abonnements/:id/renew`
 - **Auth**: Bearer Token requis
 - **Body** (JSON):
 ```json
@@ -203,22 +203,22 @@ Authorization: Bearer VOTRE_TOKEN
 
 ---
 
-## 🏋️ SÉANCES (`/api/seances`)
+## ðŸ‹ï¸ SÃ‰ANCES (`/api/seances`)
 
-### 1. Obtenir toutes les séances (Public)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/seances`
+### 1. Obtenir toutes les sÃ©ances (Public)
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/seances`
 - **Auth**: Aucune
 - **Query Parameters** (optionnels):
   - `coach_id`: Filtrer par coach
   - `date`: Filtrer par date (format: YYYY-MM-DD)
   - `salle`: Filtrer par salle
-- **Exemple**: `http://localhost:3000/api/seances?date=2024-01-15&salle=Boxe`
+- **Exemple**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/seances?date=2024-01-15&salle=Boxe`
 
-### 2. Créer une séance (Admin seulement)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/seances`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 2. CrÃ©er une sÃ©ance (Admin seulement)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/seances`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -232,28 +232,28 @@ Authorization: Bearer VOTRE_TOKEN
 }
 ```
 
-### 3. Marquer une séance comme complétée (Admin seulement)
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/seances/:id/complete`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 3. Marquer une sÃ©ance comme complÃ©tÃ©e (Admin seulement)
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/seances/:id/complete`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
 ---
 
-## 📅 RÉSERVATIONS (`/api/reservations`)
+## ðŸ“… RÃ‰SERVATIONS (`/api/reservations`)
 
-### 1. Obtenir toutes les réservations
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/reservations`
+### 1. Obtenir toutes les rÃ©servations
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reservations`
 - **Auth**: Bearer Token requis
 - **Query Parameters** (optionnels):
   - `user_id`: Filtrer par utilisateur
-  - `seance_id`: Filtrer par séance
+  - `seance_id`: Filtrer par sÃ©ance
   - `date`: Filtrer par date
 
-### 2. Créer une réservation (Membre ou Admin)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/reservations`
-- **Auth**: Bearer Token + Rôle Membre ou Admin requis
+### 2. CrÃ©er une rÃ©servation (Membre ou Admin)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reservations`
+- **Auth**: Bearer Token + RÃ´le Membre ou Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -262,24 +262,24 @@ Authorization: Bearer VOTRE_TOKEN
 }
 ```
 
-### 3. Annuler une réservation
-- **Méthode**: `DELETE`
-- **URL**: `http://localhost:3000/api/reservations/:id`
+### 3. Annuler une rÃ©servation
+- **MÃ©thode**: `DELETE`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reservations/:id`
 - **Auth**: Bearer Token requis
 
 ---
 
-## 👨‍🏫 COACHES (`/api/coaches`)
+## ðŸ‘¨â€ðŸ« COACHES (`/api/coaches`)
 
 ### 1. Obtenir tous les coaches (Public)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/coaches`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/coaches`
 - **Auth**: Aucune
 
-### 2. Créer un coach (Admin seulement)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/coaches`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 2. CrÃ©er un coach (Admin seulement)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/coaches`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
@@ -293,79 +293,79 @@ Authorization: Bearer VOTRE_TOKEN
 }
 ```
 
-### 3. Obtenir les disponibilités d'un coach
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/coaches/:coachId/disponibilites`
+### 3. Obtenir les disponibilitÃ©s d'un coach
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/coaches/:coachId/disponibilites`
 - **Auth**: Bearer Token requis
-- **Exemple**: `http://localhost:3000/api/coaches/coach-123/disponibilites`
+- **Exemple**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/coaches/coach-123/disponibilites`
 
 ---
 
-## 📢 REPORTS (`/api/reports`)
+## ðŸ“¢ REPORTS (`/api/reports`)
 
 ### 1. Obtenir tous les reports (Admin seulement)
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/api/reports`
-- **Auth**: Bearer Token + Rôle Admin requis
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reports`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 
-### 2. Créer un report (Membre ou Coach)
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/reports`
+### 2. CrÃ©er un report (Membre ou Coach)
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reports`
 - **Auth**: Bearer Token requis
 - **Body** (JSON):
 ```json
 {
   "type": "probleme_technique",
-  "titre": "Problème avec la machine",
+  "titre": "ProblÃ¨me avec la machine",
   "description": "La machine de musculation ne fonctionne pas correctement"
 }
 ```
 
-### 3. Répondre à un report (Admin seulement)
-- **Méthode**: `PUT`
-- **URL**: `http://localhost:3000/api/reports/:id/respond`
-- **Auth**: Bearer Token + Rôle Admin requis
+### 3. RÃ©pondre Ã  un report (Admin seulement)
+- **MÃ©thode**: `PUT`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/reports/:id/respond`
+- **Auth**: Bearer Token + RÃ´le Admin requis
 - **Body** (JSON):
 ```json
 {
-  "reponse_admin": "Le problème a été résolu",
+  "reponse_admin": "Le problÃ¨me a Ã©tÃ© rÃ©solu",
   "statut": "resolu"
 }
 ```
 
 ---
 
-## 📤 UPLOAD (`/api/upload`)
+## ðŸ“¤ UPLOAD (`/api/upload`)
 
 ### 1. Uploader des documents d'inscription
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/upload/inscription`
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/upload/inscription`
 - **Auth**: Aucune
 - **Body**: `form-data`
   - `photo`: (file) Photo du membre
-  - `certificat_medical`: (file) Certificat médical
+  - `certificat_medical`: (file) Certificat mÃ©dical
   - `assurance`: (file) Assurance
 
 ### 2. Uploader un seul fichier
-- **Méthode**: `POST`
-- **URL**: `http://localhost:3000/api/upload/single`
+- **MÃ©thode**: `POST`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/api/upload/single`
 - **Auth**: Aucune
 - **Body**: `form-data`
-  - `file`: (file) Fichier à uploader
+  - `file`: (file) Fichier Ã  uploader
 
 ---
 
-## 🏠 RACINE (`/`)
+## ðŸ  RACINE (`/`)
 
 ### Info API
-- **Méthode**: `GET`
-- **URL**: `http://localhost:3000/`
+- **MÃ©thode**: `GET`
+- **URL**: `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev/`
 - **Auth**: Aucune
-- **Réponse**: Liste de tous les endpoints disponibles
+- **RÃ©ponse**: Liste de tous les endpoints disponibles
 
 ---
 
-## 📋 Workflow de test recommandé
+## ðŸ“‹ Workflow de test recommandÃ©
 
 1. **Obtenir un token**:
    - `POST /api/auth/login` avec les identifiants admin
@@ -375,36 +375,37 @@ Authorization: Bearer VOTRE_TOKEN
    - `GET /api/seances`
    - `GET /api/coaches`
 
-3. **Tester les endpoints protégés**:
+3. **Tester les endpoints protÃ©gÃ©s**:
    - Ajouter le token dans le header `Authorization: Bearer TOKEN`
-   - Tester les endpoints admin, membre, coach selon votre rôle
+   - Tester les endpoints admin, membre, coach selon votre rÃ´le
 
-4. **Créer des données de test**:
-   - Créer des inscriptions
-   - Créer des séances
-   - Créer des réservations
+4. **CrÃ©er des donnÃ©es de test**:
+   - CrÃ©er des inscriptions
+   - CrÃ©er des sÃ©ances
+   - CrÃ©er des rÃ©servations
 
 ---
 
-## 🔑 Identifiants de test
+## ðŸ”‘ Identifiants de test
 
 - **Email**: `admin@fitzone.com`
 - **Mot de passe**: `admin123`
-- **Rôle**: `admin`
+- **RÃ´le**: `admin`
 
 ---
 
-## ⚠️ Notes importantes
+## âš ï¸ Notes importantes
 
-1. **Token JWT**: Le token expire après un certain temps. Si vous recevez une erreur 401, reconnectez-vous.
+1. **Token JWT**: Le token expire aprÃ¨s un certain temps. Si vous recevez une erreur 401, reconnectez-vous.
 
-2. **Rôles**:
-   - `admin`: Accès complet
-   - `membre`: Accès limité aux fonctionnalités membres
-   - `coach`: Accès aux fonctionnalités coach
+2. **RÃ´les**:
+   - `admin`: AccÃ¨s complet
+   - `membre`: AccÃ¨s limitÃ© aux fonctionnalitÃ©s membres
+   - `coach`: AccÃ¨s aux fonctionnalitÃ©s coach
 
 3. **Format des dates**: Utilisez le format `YYYY-MM-DD` pour les dates.
 
 4. **Format des heures**: Utilisez le format `HH:MM:SS` pour les heures (ex: `10:00:00`).
 
-5. **Variables Postman**: Vous pouvez créer une variable `base_url` avec la valeur `http://localhost:3000` et utiliser `{{base_url}}` dans vos requêtes.
+5. **Variables Postman**: Vous pouvez crÃ©er une variable `base_url` avec la valeur `https://ngoc-nonemotional-nonresolvably.ngrok-free.dev` et utiliser `{{base_url}}` dans vos requÃªtes.
+

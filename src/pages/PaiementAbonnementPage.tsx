@@ -1,110 +1,70 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { CreditCard, Banknote, Building2, Landmark, ArrowLeft, Check } from "lucide-react";
+import { useSearchParams, Link } from "react-router-dom";
+import { ArrowLeft, ShieldCheck, CreditCard } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { api } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
-import { useInscriptions } from "@/contexts/InscriptionsContext";
 import { useToast } from "@/hooks/use-toast";
-import {
-  type MethodePaiement,
-  validerDetailsPaiement,
-  methodesPaiementConfig,
-} from "@/lib/paiement";
 import type { TypeAbonnement } from "@/lib/abonnements";
 
-const plans: Record<TypeAbonnement, { prix: number; period: string }> = {
-  Mensuel: { prix: 160, period: "/mois" },
-  Trimestriel: { prix: 420, period: "/3 mois" },
-  Annuel: { prix: 1460, period: "/an" },
+const plans: Record<TypeAbonnement, { label: string; montant: number }> = {
+  Mensuel: { label: "Mensuel", montant: 160 },
+  Trimestriel: { label: "Trimestriel", montant: 420 },
+  Annuel: { label: "Annuel", montant: 1460 },
 };
-
-type DetailsPaiementForm = Record<string, string>;
-
-const initialDetails: DetailsPaiementForm = {};
 
 const PaiementAbonnementPage = () => {
   const { user } = useAuth();
-  const { ajouterInscription } = useInscriptions();
   const { toast } = useToast();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const typeAbonnement = (searchParams.get("type") as TypeAbonnement) || "Mensuel";
-  const [methodePaiement, setMethodePaiement] = useState<MethodePaiement | "">("");
-  const [detailsPaiement, setDetailsPaiement] = useState<DetailsPaiementForm>(initialDetails);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [confirmationDialogOpen, setConfirmationDialogOpen] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const plan = plans[typeAbonnement] ?? plans.Mensuel;
 
-  const plan = plans[typeAbonnement];
+  const handlePayerAbonnement = async () => {
+    try {
+      setIsPaying(true);
+      const base = window.location.origin;
+      const paymentBody = {
+        amount: plan.montant,
+        plan_type: plan.label,
+        note: `abonnement salle - ${plan.label}`,
+        first_name: user.prenom,
+        last_name: user.nom,
+        email: user.email,
+        phone: user.telephone || "11111111",
+        return_url: `${base}/payment-success`,
+        cancel_url: `${base}/payment-fail`,
+      };
 
-  const setDetail = (key: string, value: string) => {
-    setDetailsPaiement((prev) => ({ ...prev, [key]: value }));
-    setValidationError(null);
-  };
+      console.log("create-payment request body:", paymentBody);
 
-  const handleConfirmerPaiement = () => {
-    if (!methodePaiement) {
-      setValidationError("Veuillez sélectionner une méthode de paiement.");
-      return;
+      const res = await api.post<{ success: boolean; payment_url?: string; message?: string }>(
+        "/api/paiements/create-payment",
+        paymentBody,
+        {
+          headers: {
+            "Content-Type": "application/json",
+          },
+        }
+      );
+      if (res.success && res.payment_url) {
+        window.location.href = res.payment_url;
+        return;
+      }
+      throw new Error(res.message || "Impossible de créer le paiement.");
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string; message?: string }; message?: string };
+      toast({
+        variant: "destructive",
+        title: "Paiement Paymee",
+        description: e?.data?.error || e?.data?.message || e?.message || "Erreur lors de l'initialisation du paiement.",
+      });
+    } finally {
+      setIsPaying(false);
     }
-    const result = validerDetailsPaiement(methodePaiement, detailsPaiement);
-    if (!result.success) {
-      setValidationError(result.error);
-      return;
-    }
-
-    // Créer une inscription avec demande d'abonnement (pour renouvellement/changement)
-    // Les documents sont déjà validés car le membre est déjà inscrit
-    const nouvelleInscription = {
-      id: `ins${Date.now()}`,
-      nom: user?.nom || "",
-      prenom: user?.prenom || "",
-      email: user?.email || "",
-      telephone: "", // À récupérer depuis le profil si disponible
-      cin: "", // Déjà enregistré
-      dateSoumission: new Date().toISOString().split("T")[0],
-      statut: "en_attente_validation" as const,
-      certificatMedical: true, // Déjà validé lors de l'inscription initiale
-      assurance: true, // Déjà validé
-      photo: true, // Déjà validé
-      typeAbonnementDemande: typeAbonnement, // Type d'abonnement demandé
-      methodePaiement: result.data.methode,
-      detailsPaiement: result.data,
-    };
-
-    // Ajouter l'inscription via le contexte (apparaîtra dans Validations)
-    ajouterInscription(nouvelleInscription);
-    console.log("Demande d'abonnement créée:", nouvelleInscription);
-
-    toast({
-      title: "Demande envoyée",
-      description: `Votre demande de ${typeAbonnement} a été envoyée à l'administrateur. Vous recevrez une notification une fois la demande traitée.`,
-    });
-
-    setConfirmationDialogOpen(true);
-  };
-
-  const handleFermerConfirmation = () => {
-    setConfirmationDialogOpen(false);
-    navigate("/espace-membre");
   };
 
   if (!user) {
@@ -138,251 +98,56 @@ const PaiementAbonnementPage = () => {
 
           <div className="glass-card p-6 md:p-10">
             <div className="mb-8">
-              <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                Paiement de votre abonnement
-              </h1>
+              <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">Paiement de votre abonnement</h1>
               <p className="text-muted-foreground">
-                Vos informations sont déjà enregistrées. Choisissez simplement votre méthode de paiement.
+                Paiement sécurisé via Paymee sandbox. Le montant dépend du forfait choisi.
               </p>
             </div>
 
-            {/* Récapitulatif */}
-            <div className="bg-secondary/50 rounded-lg p-6 mb-8">
-              <h2 className="font-display text-xl font-bold mb-4">Récapitulatif</h2>
-              <div className="space-y-3">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Membre</span>
-                  <span className="font-semibold">{user.prenom} {user.nom}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Email</span>
-                  <span>{user.email}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Type d'abonnement</span>
-                  <span className="font-semibold">{typeAbonnement}</span>
-                </div>
-                <div className="flex justify-between text-lg pt-3 border-t border-border">
-                  <span className="font-semibold">Montant total</span>
-                  <span className="font-display text-2xl font-bold text-primary">
-                    {plan.prix.toLocaleString("fr-TN")} DT
-                  </span>
-                </div>
+            <div className="bg-secondary/50 rounded-lg p-6 mb-8 space-y-3">
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Membre</span>
+                <span className="font-semibold text-right">{user.prenom} {user.nom}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Email</span>
+                <span className="text-right">{user.email}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Type d'abonnement</span>
+                <span className="font-semibold">{plan.label}</span>
+              </div>
+              <div className="flex justify-between gap-4 text-lg pt-3 border-t border-border">
+                <span className="font-semibold">Montant à payer</span>
+                <span className="font-display text-2xl font-bold text-primary">{plan.montant} TND</span>
               </div>
             </div>
 
-            {/* Méthode de paiement */}
-            <div className="space-y-4">
-              <h2 className="font-display text-xl font-bold">Méthode de paiement</h2>
-              <div className="space-y-2">
-                <Label>Méthode de paiement *</Label>
-                <Select
-                  value={methodePaiement}
-                  onValueChange={(v) => {
-                    setMethodePaiement(v as MethodePaiement);
-                    setDetailsPaiement(initialDetails);
-                    setValidationError(null);
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choisir une méthode" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="carte_bancaire">
-                      <span className="flex items-center gap-2">
-                        <CreditCard className="w-4 h-4" /> Carte bancaire
-                      </span>
-                    </SelectItem>
-                    <SelectItem value="virement">
-                      <span className="flex items-center gap-2">
-                        <Building2 className="w-4 h-4" /> Virement bancaire
-                      </span>
-                    </SelectItem>
-                    <SelectItem value="especes">
-                      <span className="flex items-center gap-2">
-                        <Banknote className="w-4 h-4" /> Espèces
-                      </span>
-                    </SelectItem>
-                    <SelectItem value="cheque">
-                      <span className="flex items-center gap-2">
-                        <Landmark className="w-4 h-4" /> Chèque
-                      </span>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+            <div className="rounded-lg border border-border bg-muted/30 p-4 mb-8 space-y-2">
+              <div className="flex items-center gap-2 font-medium">
+                <ShieldCheck className="w-4 h-4 text-primary" />
+                Paymee sandbox
               </div>
-
-              {methodePaiement && (
-                <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Contraintes : {methodesPaiementConfig[methodePaiement].description}
-                  </p>
-                  <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
-                    {methodesPaiementConfig[methodePaiement].contraintes.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
-
-                  {/* Champs selon la méthode - même code que dans AdminPage */}
-                  {methodePaiement === "carte_bancaire" && (
-                    <div className="grid gap-3 pt-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Numéro de carte (13–19 chiffres)</Label>
-                        <Input
-                          placeholder="1234567890123456"
-                          value={detailsPaiement.numeroCarte ?? ""}
-                          onChange={(e) => setDetail("numeroCarte", e.target.value)}
-                          maxLength={19}
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <Label className="text-xs">Expiration (MM/AA)</Label>
-                          <Input
-                            placeholder="12/28"
-                            value={detailsPaiement.dateExpiration ?? ""}
-                            onChange={(e) => setDetail("dateExpiration", e.target.value)}
-                            maxLength={5}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-xs">CVV (3 ou 4 chiffres)</Label>
-                          <Input
-                            placeholder="123"
-                            type="password"
-                            value={detailsPaiement.cvv ?? ""}
-                            onChange={(e) => setDetail("cvv", e.target.value)}
-                            maxLength={4}
-                          />
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Titulaire de la carte</Label>
-                        <Input
-                          placeholder={`${user.prenom} ${user.nom}`}
-                          value={detailsPaiement.titulaire ?? ""}
-                          onChange={(e) => setDetail("titulaire", e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {methodePaiement === "virement" && (
-                    <div className="grid gap-3 pt-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">IBAN (15–34 caractères)</Label>
-                        <Input
-                          placeholder="FR76 1234 5678 9012 3456 7890 123"
-                          value={detailsPaiement.iban ?? ""}
-                          onChange={(e) => setDetail("iban", e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">BIC (8 ou 11 caractères)</Label>
-                        <Input
-                          placeholder="BNPAFRPP"
-                          value={detailsPaiement.bic ?? ""}
-                          onChange={(e) => setDetail("bic", e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Nom de la banque (optionnel)</Label>
-                        <Input
-                          placeholder="BNP Paribas"
-                          value={detailsPaiement.nomBanque ?? ""}
-                          onChange={(e) => setDetail("nomBanque", e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {methodePaiement === "especes" && (
-                    <div className="grid gap-3 pt-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Note (optionnel)</Label>
-                        <Input
-                          placeholder="Paiement à l'accueil"
-                          value={detailsPaiement.note ?? ""}
-                          onChange={(e) => setDetail("note", e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {methodePaiement === "cheque" && (
-                    <div className="grid gap-3 pt-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Numéro du chèque (optionnel)</Label>
-                        <Input
-                          placeholder="123456"
-                          value={detailsPaiement.numeroCheque ?? ""}
-                          onChange={(e) => setDetail("numeroCheque", e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Nom de la banque *</Label>
-                        <Input
-                          placeholder="Banque Populaire"
-                          value={detailsPaiement.banque ?? ""}
-                          onChange={(e) => setDetail("banque", e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Date d'échéance * (JJ/MM/AAAA)</Label>
-                        <Input
-                          type="date"
-                          value={detailsPaiement.dateEcheance ?? ""}
-                          onChange={(e) => setDetail("dateEcheance", e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {validationError && (
-                <p className="text-sm text-destructive font-medium">{validationError}</p>
-              )}
-
-              <div className="flex gap-4 pt-4">
-                <Button variant="outline" asChild className="flex-1">
-                  <Link to="/tarifs">Annuler</Link>
-                </Button>
-                <Button
-                  onClick={handleConfirmerPaiement}
-                  className="btn-primary-glow flex-1"
-                  disabled={!methodePaiement || !!validationError}
-                >
-                  <Check className="w-4 h-4 mr-2" />
-                  Confirmer et envoyer la demande
-                </Button>
+              <p className="text-sm text-muted-foreground">
+                Au clic sur "Payer abonnement", le backend crée le paiement Paymee puis vous redirige automatiquement vers la page de paiement.
+              </p>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <CreditCard className="w-4 h-4" />
+                Description: abonnement salle
               </div>
+            </div>
+
+            <div className="flex gap-4">
+              <Button variant="outline" asChild className="flex-1">
+                <Link to="/tarifs">Annuler</Link>
+              </Button>
+              <Button onClick={handlePayerAbonnement} className="btn-primary-glow flex-1" disabled={isPaying}>
+                {isPaying ? "Redirection..." : "Payer abonnement"}
+              </Button>
             </div>
           </div>
         </div>
       </main>
-
-      {/* Dialog de confirmation */}
-      <Dialog open={confirmationDialogOpen} onOpenChange={setConfirmationDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Check className="w-5 h-5 text-green-500" />
-              Demande envoyée avec succès
-            </DialogTitle>
-            <DialogDescription>
-              Votre demande d'abonnement {typeAbonnement} a été envoyée à l'administrateur.
-              Vous recevrez une notification une fois la demande traitée (acceptée ou refusée).
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button onClick={handleFermerConfirmation} className="w-full">
-              Retour à mon espace membre
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Footer />
     </div>
   );

@@ -1,10 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const { getMyDocuments, getAllInscriptions, createInscription, validateInscription, rejectInscription } = require('../controllers/inscriptionsController');
+const { getMyDocuments, getAllInscriptions, createInscription, createInscriptionAfterPayment, validateInscription, rejectInscription } = require('../controllers/inscriptionsController');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
 // Créer une inscription (public)
 router.post('/', createInscription);
+
+// Workflow post-paiement Paymee (public) : création dossier + compte membre EN_ATTENTE
+router.post('/create', createInscriptionAfterPayment);
 
 router.use(authenticateToken);
 

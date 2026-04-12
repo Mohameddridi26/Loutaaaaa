@@ -44,7 +44,10 @@ async function callGemini({ systemInstruction, contents, maxOutputTokens = 1500,
 
   const data = await res.json();
   const candidate = data.candidates?.[0];
-  const text = candidate?.content?.parts?.[0]?.text?.trim();
+  const text = (candidate?.content?.parts || [])
+    .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+    .join('\n')
+    .trim();
   if (!text) {
     const reason = candidate?.finishReason || data.promptFeedback?.blockReason || 'Réponse vide';
     console.error('Gemini réponse vide:', reason, JSON.stringify(data).slice(0, 200));
@@ -62,7 +65,8 @@ async function chat(systemInstruction, messages) {
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
-  return callGemini({ systemInstruction, contents });
+  // Chat may return long training plans; allow a larger output budget.
+  return callGemini({ systemInstruction, contents, maxOutputTokens: 3000 });
 }
 
 /**

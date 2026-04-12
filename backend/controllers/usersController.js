@@ -7,6 +7,51 @@ const TELEPHONE_POLICY_REGEX = /^[9524]\d{7}$/;
 const normalizeCin = (cin) => String(cin ?? '').replace(/\D/g, '');
 const normalizeTelephone = (telephone) => String(telephone ?? '').replace(/\D/g, '');
 
+const normalizeEmail = (email) => String(email ?? '').trim().toLowerCase();
+
+const buildDuplicateMessage = (field) => {
+  if (field === 'email') return 'Cet email est déjà utilisé';
+  if (field === 'telephone') return 'Ce numéro de téléphone est déjà utilisé';
+  if (field === 'cin') return 'Ce CIN est déjà utilisé';
+  return 'Une donnée est déjà utilisée';
+};
+
+const findDuplicateUser = async ({ email, telephone, cin }, excludeUserId = null) => {
+  const clauses = [];
+  const params = [];
+
+  if (email) {
+    clauses.push('LOWER(email) = ?');
+    params.push(normalizeEmail(email));
+  }
+  if (telephone) {
+    clauses.push('telephone = ?');
+    params.push(telephone);
+  }
+  if (cin) {
+    clauses.push('cin = ?');
+    params.push(cin);
+  }
+
+  if (clauses.length === 0) return null;
+
+  let query = `SELECT id, email, telephone, cin FROM users WHERE (${clauses.join(' OR ')})`;
+  if (excludeUserId) {
+    query += ' AND id != ?';
+    params.push(excludeUserId);
+  }
+  query += ' LIMIT 1';
+
+  const [rows] = await pool.execute(query, params);
+  if (rows.length === 0) return null;
+
+  const row = rows[0];
+  if (email && normalizeEmail(row.email) === normalizeEmail(email)) return 'email';
+  if (telephone && String(row.telephone ?? '') === String(telephone)) return 'telephone';
+  if (cin && String(row.cin ?? '') === String(cin)) return 'cin';
+  return 'email';
+};
+
 // Statistiques publiques pour la page d'accueil
 const getPublicStats = async (req, res) => {
   try {
@@ -167,6 +212,14 @@ const updateUser = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Utilisateur non trouvé'
+      });
+    }
+
+    const duplicateField = await findDuplicateUser({ telephone: normalizedTelephone, cin: normalizedCin }, id);
+    if (duplicateField) {
+      return res.status(400).json({
+        success: false,
+        message: buildDuplicateMessage(duplicateField)
       });
     }
 

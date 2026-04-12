@@ -15,6 +15,9 @@ import {
   Bot,
   ChevronDown,
   ChevronUp,
+  ArrowUp,
+  ArrowDown,
+  RefreshCcw,
 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -59,6 +62,13 @@ const VALID_TABS = ["profil", "abonnement", "coach-ia", "reservations", "documen
 type TabValue = (typeof VALID_TABS)[number];
 const CIN_REGEX = /^(044|099|144|188)\d{5}$/;
 const TELEPHONE_REGEX = /^[9524]\d{7}$/;
+
+type CoachIaQuota = {
+  limit: number;
+  used: number;
+  remaining: number;
+  windowHours: number;
+};
 
 const UserPage = () => {
   const { tab: tabParam } = useParams<{ tab?: string }>();
@@ -138,6 +148,7 @@ const UserPage = () => {
 
   const abonnementMembre = abonnementMembreApi ?? (user ? getAbonnementMembre(user.id) : undefined);
   const isCoachIaEligible = abonnementMembre?.type === "Trimestriel" || abonnementMembre?.type === "Annuel";
+  const isCoachIaTrimestriel = abonnementMembre?.type === "Trimestriel";
 
   // Coach IA : profil (optionnel pour personnaliser les réponses), chat
   const [coachIaForm, setCoachIaForm] = useState({
@@ -152,11 +163,85 @@ const UserPage = () => {
   const [coachIaInput, setCoachIaInput] = useState("");
   const [coachIaChatLoading, setCoachIaChatLoading] = useState(false);
   const [coachIaProfilOpen, setCoachIaProfilOpen] = useState(false);
+  const [coachIaQuota, setCoachIaQuota] = useState<CoachIaQuota | null>(null);
+  const [coachIaQuotaLoading, setCoachIaQuotaLoading] = useState(false);
+  const [coachIaHistoryLoaded, setCoachIaHistoryLoaded] = useState(false);
+  const [coachIaHistoryLoading, setCoachIaHistoryLoading] = useState(false);
+  const [coachIaFullMessageOpen, setCoachIaFullMessageOpen] = useState(false);
+  const [coachIaFullMessage, setCoachIaFullMessage] = useState("");
+  const coachIaScrollAreaRef = useRef<HTMLDivElement>(null);
   const coachIaScrollBottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     coachIaScrollBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [coachIaMessages, coachIaChatLoading]);
+
+  const scrollCoachChatTop = useCallback(() => {
+    coachIaScrollAreaRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const scrollCoachChatBottom = useCallback(() => {
+    coachIaScrollAreaRef.current?.scrollTo({
+      top: coachIaScrollAreaRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, []);
+
+  const fetchCoachIaEligibility = useCallback(() => {
+    if (!isCoachIaEligible) {
+      setCoachIaQuota(null);
+      return Promise.resolve();
+    }
+
+    setCoachIaQuotaLoading(true);
+    return api
+      .get<{ success: boolean; eligible: boolean; quota?: CoachIaQuota | null }>("/api/coach-ia/eligibilite")
+      .then((res) => {
+        if (res.success) {
+          setCoachIaQuota(res.quota ?? null);
+        }
+      })
+      .catch(() => {
+        // Ignore quota fetch error and keep current value.
+      })
+      .finally(() => setCoachIaQuotaLoading(false));
+  }, [isCoachIaEligible]);
+
+  const fetchCoachIaHistory = useCallback((silent = true) => {
+    if (!isCoachIaEligible) {
+      setCoachIaMessages([]);
+      setCoachIaHistoryLoaded(true);
+      return Promise.resolve();
+    }
+
+    setCoachIaHistoryLoading(true);
+    return api
+      .get<{ success: boolean; messages?: Array<{ role: "user" | "assistant"; content: string }> }>("/api/coach-ia/history")
+      .then((res) => {
+        if (res.success && Array.isArray(res.messages)) {
+          const normalizedMessages = res.messages
+            .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+            .map((m) => ({ role: m.role, content: m.content }));
+
+          setCoachIaMessages((prev) =>
+            prev.length > normalizedMessages.length ? prev : normalizedMessages
+          );
+        }
+      })
+      .catch(() => {
+        if (!silent) {
+          toast({
+            variant: "destructive",
+            title: "Historique",
+            description: "Impossible de charger l'historique du chat.",
+          });
+        }
+      })
+      .finally(() => {
+        setCoachIaHistoryLoading(false);
+        setCoachIaHistoryLoaded(true);
+      });
+  }, [isCoachIaEligible, toast]);
 
   const handleCoachIaSend = useCallback(() => {
     const text = coachIaInput.trim();
@@ -178,22 +263,59 @@ const UserPage = () => {
           }
         : undefined;
     api
-      .post<{ success: boolean; reply?: string; message?: string }>("/api/coach-ia/chat", { messages: messagesForApi, profil })
+      .post<{ success: boolean; reply?: string; message?: string; quota?: CoachIaQuota | null }>("/api/coach-ia/chat", { messages: messagesForApi, profil })
       .then((res) => {
         if (res.success && res.reply != null) {
           setCoachIaMessages((prev) => [...prev, { role: "assistant", content: res.reply! }]);
+          if (res.quota !== undefined) {
+            setCoachIaQuota(res.quota ?? null);
+          } else if (isCoachIaTrimestriel) {
+            void fetchCoachIaEligibility();
+          }
         } else {
           toast({ variant: "destructive", title: "Erreur", description: res.message ?? "Impossible d'envoyer." });
         }
       })
-      .catch(() => {
-        toast({ variant: "destructive", title: "Erreur", description: "Service indisponible." });
+      .catch((err: unknown) => {
+        const e = err as { data?: { message?: string; quota?: CoachIaQuota }; message?: string };
+        if (e?.data?.quota) {
+          setCoachIaQuota(e.data.quota);
+        }
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: e?.data?.message || e?.message || "Service indisponible.",
+        });
       })
       .finally(() => setCoachIaChatLoading(false));
-  }, [coachIaInput, coachIaMessages, coachIaForm, coachIaChatLoading, toast]);
+  }, [coachIaInput, coachIaMessages, coachIaForm, coachIaChatLoading, toast, isCoachIaTrimestriel, fetchCoachIaEligibility]);
 
   useEffect(() => {
-    if (currentTab === "coach-ia" && isCoachIaEligible && coachIaMessages.length === 0) {
+    if (currentTab === "coach-ia" && isCoachIaEligible) {
+      void fetchCoachIaEligibility();
+    }
+  }, [currentTab, isCoachIaEligible, fetchCoachIaEligibility]);
+
+  useEffect(() => {
+    if (currentTab === "coach-ia" && isCoachIaEligible) {
+      void fetchCoachIaHistory();
+    }
+  }, [currentTab, isCoachIaEligible, fetchCoachIaHistory]);
+
+  useEffect(() => {
+    setCoachIaMessages([]);
+    setCoachIaHistoryLoaded(false);
+    setCoachIaHistoryLoading(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (
+      currentTab === "coach-ia" &&
+      isCoachIaEligible &&
+      coachIaHistoryLoaded &&
+      !coachIaHistoryLoading &&
+      coachIaMessages.length === 0
+    ) {
       setCoachIaMessages([
         {
           role: "assistant",
@@ -201,7 +323,7 @@ const UserPage = () => {
         },
       ]);
     }
-  }, [currentTab, isCoachIaEligible, coachIaMessages.length]);
+  }, [currentTab, isCoachIaEligible, coachIaHistoryLoaded, coachIaHistoryLoading, coachIaMessages.length]);
 
   // Documents du membre : priorité à myDocumentsInscription (avec chemins), sinon fallback inscriptions
   const inscriptionPourDocs = myDocumentsInscription ?? inscriptions.find((i) => i.email === user?.email && i.statut === "valide");
@@ -654,6 +776,46 @@ const UserPage = () => {
                 <p className="text-muted-foreground mb-4">
                   Discute avec ton coach : entraînement, nutrition, programme, compléments. Réponses personnalisées si tu renseignes ton profil.
                 </p>
+                {isCoachIaEligible && (
+                  <Card className="bg-secondary/30 border-border mb-4 max-w-5xl mx-auto">
+                    <CardContent className="p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <span className="w-7 h-7 rounded-full border border-primary/25 bg-primary/10 text-primary flex items-center justify-center">
+                            <Bot className="w-3.5 h-3.5" />
+                          </span>
+                          <p className="font-medium">Quota prompts</p>
+                        </div>
+                        {isCoachIaTrimestriel ? (
+                          <Badge variant={(coachIaQuota?.remaining ?? 10) <= 2 ? "destructive" : "secondary"}>
+                            {coachIaQuotaLoading ? "..." : String(coachIaQuota?.remaining ?? 10)} / {coachIaQuota?.limit ?? 10}
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary">Illimité</Badge>
+                        )}
+                      </div>
+
+                      {isCoachIaTrimestriel ? (
+                        <>
+                          <Progress
+                            value={Math.min(
+                              100,
+                              Math.max(0, ((coachIaQuota?.used ?? 0) / (coachIaQuota?.limit ?? 10)) * 100)
+                            )}
+                            className="h-2"
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Trimestriel : 10 prompts / 24h.
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          Forfait Annuel : prompts sans limite journalière.
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
                 {!isCoachIaEligible ? (
                   <Card className="bg-secondary/30 border-border max-w-xl">
                     <CardContent className="p-6 text-center">
@@ -666,7 +828,7 @@ const UserPage = () => {
                     </CardContent>
                   </Card>
                 ) : (
-                  <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-4 max-w-5xl mx-auto w-full">
                     <Collapsible open={coachIaProfilOpen} onOpenChange={setCoachIaProfilOpen}>
                       <Card className="bg-secondary/30 border-border">
                         <CollapsibleTrigger asChild>
@@ -717,55 +879,132 @@ const UserPage = () => {
                       </Card>
                     </Collapsible>
 
-                    <Card className="border-primary/20 flex flex-col min-h-[420px]">
-                      <ScrollArea className="flex-1 p-4 min-h-[320px] max-h-[420px]">
-                        <div className="space-y-4 pr-2">
+                    <Card className="border-primary/20 bg-gradient-to-b from-card to-secondary/10 shadow-lg shadow-black/10 flex flex-col rounded-2xl overflow-hidden">
+                      <div className="px-3 sm:px-4 py-2.5 border-b border-border/70 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-muted-foreground">Conversation</p>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            className="h-8 w-8 rounded-lg hover:bg-muted/70 transition-colors"
+                            onClick={() => void fetchCoachIaHistory(false)}
+                            disabled={coachIaHistoryLoading}
+                            aria-label="Actualiser l'historique"
+                            title="Actualiser"
+                          >
+                            <RefreshCcw className={`w-3.5 h-3.5 ${coachIaHistoryLoading ? "animate-spin" : ""}`} />
+                          </Button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg hover:bg-muted/70 transition-colors" onClick={scrollCoachChatTop} aria-label="Monter en haut du chat">
+                            <ArrowUp className="w-4 h-4" />
+                          </Button>
+                          <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg hover:bg-muted/70 transition-colors" onClick={scrollCoachChatBottom} aria-label="Descendre en bas du chat">
+                            <ArrowDown className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div ref={coachIaScrollAreaRef} className="flex-1 px-3 sm:px-4 py-3 h-[500px] sm:h-[560px] overflow-y-auto">
+                        <div className="space-y-3 pr-1">
                           {coachIaMessages.map((msg, i) => (
-                            <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                            <div key={i} className={`flex items-end gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                              {msg.role === "assistant" && (
+                                <div className="w-7 h-7 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0 mb-0.5">
+                                  <Bot className="w-3.5 h-3.5" />
+                                </div>
+                              )}
                               <div
-                                className={`flex max-w-[85%] gap-2 rounded-2xl px-4 py-2.5 ${
+                                className={`max-w-[82%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 shadow-sm border ${
                                   msg.role === "user"
-                                    ? "bg-primary text-primary-foreground"
-                                    : "bg-muted text-foreground"
-                                } ${msg.role === "assistant" ? "max-h-[min(18rem,60vh)] flex-row overflow-hidden" : ""}`}
+                                    ? "bg-primary text-primary-foreground border-primary/30 rounded-br-md"
+                                    : "bg-muted/70 text-foreground border-border/70 rounded-bl-md"
+                                }`}
                               >
-                                {msg.role === "assistant" && <Bot className="w-4 h-4 shrink-0 mt-0.5" />}
                                 {msg.role === "assistant" ? (
-                                  <div className="flex-1 min-w-0 overflow-y-auto max-h-[min(17rem,55vh)] pr-1 [scrollbar-gutter:stable]">
-                                    <div className="text-sm prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:my-2 prose-headings:font-semibold prose-ul:my-1.5 prose-li:my-0.5 prose-strong:font-semibold prose-strong:text-foreground">
+                                  <div className="min-w-0">
+                                    <div className="text-sm leading-6 prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-1.5 prose-headings:my-2 prose-headings:font-semibold prose-ul:my-1.5 prose-li:my-0.5 prose-strong:font-semibold prose-strong:text-foreground">
                                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                                     </div>
+                                    {msg.content.length > 450 && (
+                                      <div className="mt-2">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => {
+                                            setCoachIaFullMessage(msg.content);
+                                            setCoachIaFullMessageOpen(true);
+                                          }}
+                                        >
+                                          Lire tout
+                                        </Button>
+                                      </div>
+                                    )}
                                   </div>
                                 ) : (
-                                  <div className="whitespace-pre-wrap text-sm">{msg.content}</div>
+                                  <div className="whitespace-pre-wrap text-sm leading-6 break-words">{msg.content}</div>
                                 )}
                               </div>
+                              {msg.role === "user" && (
+                                <div className="w-7 h-7 rounded-full bg-primary/20 text-primary-foreground/90 border border-primary/30 flex items-center justify-center shrink-0 mb-0.5">
+                                  <User className="w-3.5 h-3.5" />
+                                </div>
+                              )}
                             </div>
                           ))}
                           {coachIaChatLoading && (
                             <div className="flex justify-start">
-                              <div className="flex gap-2 rounded-2xl px-4 py-2.5 bg-muted text-muted-foreground">
-                                <span className="animate-pulse">...</span>
+                              <div className="w-7 h-7 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0 mb-0.5 mr-2">
+                                <Bot className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md px-3 py-2 bg-muted/70 border border-border/70 text-muted-foreground shadow-sm">
+                                <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/80 animate-bounce" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/80 animate-bounce" style={{ animationDelay: "0.15s" }} />
+                                <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/80 animate-bounce" style={{ animationDelay: "0.3s" }} />
                               </div>
                             </div>
                           )}
                           <div ref={coachIaScrollBottomRef} />
                         </div>
-                      </ScrollArea>
-                      <div className="p-4 border-t border-border flex gap-2">
+                      </div>
+
+                      <div className="p-3 sm:p-4 border-t border-border/70 bg-card/90 backdrop-blur-sm flex items-end gap-2">
                         <Input
                           placeholder="Écris ton message..."
                           value={coachIaInput}
                           onChange={(e) => setCoachIaInput(e.target.value)}
                           onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), handleCoachIaSend())}
                           disabled={coachIaChatLoading}
-                          className="flex-1"
+                          className="flex-1 h-10 rounded-xl border-border/80 bg-background/70 focus-visible:ring-1 focus-visible:ring-primary/40"
                         />
-                        <Button onClick={handleCoachIaSend} disabled={!coachIaInput.trim() || coachIaChatLoading} size="icon" className="shrink-0">
+                        <Button
+                          onClick={handleCoachIaSend}
+                          disabled={!coachIaInput.trim() || coachIaChatLoading}
+                          size="icon"
+                          className="shrink-0 h-10 w-10 rounded-xl shadow-sm hover:shadow-md transition-all"
+                        >
                           <Send className="w-4 h-4" />
                         </Button>
                       </div>
                     </Card>
+
+                    <Dialog open={coachIaFullMessageOpen} onOpenChange={setCoachIaFullMessageOpen}>
+                      <DialogContent className="max-w-4xl">
+                        <DialogHeader>
+                          <DialogTitle>Programme complet du Coach IA</DialogTitle>
+                          <DialogDescription>
+                            Lecture agrandie pour voir toute la réponse sans coupure.
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div className="max-h-[70vh] overflow-y-auto pr-2">
+                          <div className="text-sm leading-6 prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-1.5 prose-headings:my-2 prose-headings:font-semibold prose-ul:my-1.5 prose-li:my-0.5 prose-strong:font-semibold prose-strong:text-foreground">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{coachIaFullMessage}</ReactMarkdown>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
                   </div>
                 )}
               </TabsContent>

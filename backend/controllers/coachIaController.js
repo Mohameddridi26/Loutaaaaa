@@ -2,12 +2,177 @@ const pool = require('../config/database');
 const gemini = require('../utils/gemini');
 
 const ELIGIBLE_TYPES = ['Trimestriel', 'Annuel'];
+const TRIMESTRIEL_DAILY_PROMPT_LIMIT = 10;
 
 function isEligibleForCoachIa(type) {
   if (!type) return false;
   const t = String(type).toLowerCase();
   return t === 'trimestriel' || t === 'annuel';
 }
+
+function normalizeLooseText(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isSportTrainingTopic(text) {
+  const value = normalizeLooseText(text);
+  if (!value) return false;
+
+  const broadPatterns = [
+    /\bsport\b/,
+    /\bcoach\b/,
+    /\bsalle\b/,
+    /\bdebutant\b/,
+    /\bmuscu\b|\bmusculation\b/,
+    /\bcardio\b/,
+    /\bexercice\w*\b/,
+    /\bseance\w*\b/,
+    /\bprogramme\w*\b.*\b(entrain\w*|sport\w*|muscu\w*|nutrition\w*|aliment\w*)\b/,
+    /\b(entrain\w*|sport\w*|muscu\w*|nutrition\w*|aliment\w*)\b.*\bprogramme\w*\b/,
+    /\broutine\w*\b.*\b(entrain\w*|sport\w*|muscu\w*)\b/,
+    /\b(entrain\w*|sport\w*|muscu\w*)\b.*\broutine\w*\b/,
+    /\bentrain\w*\b/, // entrainement / entrainer / j'entrainer (fautes incluses)
+    /\bnutrition\b|\bnutri\w*\b/,
+    /\baliment\w*\b|\bregime\w*\b|\bmeal\w*\b/,
+    /\bproteine\w*\b|\bcalorie\w*\b|\bmacro\w*\b/,
+    /\bechauff\w*\b/,
+    /\brecuper\w*\b/,
+    /\bforce\b|\bendurance\b|\bperformance\b/,
+    /\brunning\b|\bcourse\b|\bcrossfit\b|\byoga\b|\bpilates\b/,
+    /\bsquat\b|\bpompe\w*\b|\btraction\w*\b|\bgainage\b/,
+  ];
+
+  return broadPatterns.some((pattern) => pattern.test(value));
+}
+
+function isClearlyOffTopic(text) {
+  const value = normalizeLooseText(text);
+  if (!value) return false;
+
+  const offTopicPatterns = [
+    /\bcristiano\b|\bronaldo\b|\bmessi\b|\bmbappe\b|\bneymar\b/,
+    /\bfootball\b|\bfoot\b|\bsoccer\b|\bbasket\b|\btennis\b|\bvolley\b|\bhandball\b|\brugby\b/,
+    /\bmeteo\b|\bweather\b/,
+    /\bpolitique\b|\belection\b/,
+    /\bbourse\b|\bcrypto\b|\bbitcoin\b/,
+    /\bcode\b|\bprogrammation\b|\bjavascript\b|\bpython\b/,
+    /\bfilm\b|\bserie\b|\bmusique\b/,
+    /\brecette\b|\bcuisine\b/,
+  ];
+
+  return offTopicPatterns.some((pattern) => pattern.test(value)) && !isSportTrainingTopic(value);
+}
+
+function buildTrimestrielQuota(used) {
+  const safeUsed = Number(used || 0);
+  return {
+    limit: TRIMESTRIEL_DAILY_PROMPT_LIMIT,
+    used: safeUsed,
+    remaining: Math.max(0, TRIMESTRIEL_DAILY_PROMPT_LIMIT - safeUsed),
+    windowHours: 24,
+  };
+}
+
+function isRefusalReply(text) {
+  const value = normalizeLooseText(text);
+  if (!value) return true;
+
+  const refusalPatterns = [
+    /je peux repondre uniquement aux sujets de sport et d entrainement/,
+    /je peux repondre uniquement aux sujets de sport d entrainement et de nutrition/,
+    /je ne peux pas repondre/,
+    /hors sujet/,
+    /uniquement aux sujets de sport/,
+  ];
+
+  return refusalPatterns.some((pattern) => pattern.test(value));
+}
+
+function buildLocalTrainingFallback(userMessage, profil) {
+  const objectif = String(profil?.objectifs || '').trim();
+  const objectifLine = objectif
+    ? `Objectif pris en compte: ${objectif}. `
+    : '';
+
+  return `${objectifLine}Je suis en mode secours pour l'instant, mais je peux t'aider sur l'entraînement.
+
+Voici un plan simple pour aujourd'hui:
+1. Echauffement 8-10 min (marche rapide + mobilite articulaire).
+2. Bloc principal (3 tours):
+   - Squat poids du corps x12
+   - Pompes x8 (ou genoux)
+   - Gainage 30-40 sec
+   - Fentes alternees x10 par jambe
+3. Cardio 10-15 min a intensite moderee.
+4. Retour au calme 5 min (respiration + etirements legers).
+
+Si tu veux, je peux te faire une version debutant, intermediaire ou avancee selon ton niveau.`;
+}
+
+async function getCoachIaPromptUsage24h(userId) {
+  const [rows] = await pool.execute(
+    `SELECT COUNT(*) AS used
+     FROM coach_ia_prompt_usage
+     WHERE user_id = ?
+       AND created_at >= (NOW() - INTERVAL 24 HOUR)`,
+    [userId]
+  );
+  return Number(rows[0]?.used || 0);
+}
+
+async function registerCoachIaPrompt(userId) {
+  await pool.execute(
+    'INSERT INTO coach_ia_prompt_usage (user_id) VALUES (?)',
+    [userId]
+  );
+}
+
+async function saveCoachIaMessage(userId, role, content) {
+  const safeRole = role === 'assistant' ? 'assistant' : 'user';
+  const text = String(content || '').trim();
+  if (!text) return;
+
+  await pool.execute(
+    'INSERT INTO coach_ia_messages (user_id, role, content) VALUES (?, ?, ?)',
+    [userId, safeRole, text]
+  );
+}
+
+/** Récupérer l'historique chat Coach IA du membre */
+const getChatHistory = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId || req.user.role !== 'membre') {
+      return res.status(403).json({ success: false, message: 'Réservé aux membres.' });
+    }
+
+    const [rows] = await pool.execute(
+      `SELECT role, content, created_at
+       FROM coach_ia_messages
+       WHERE user_id = ?
+       ORDER BY created_at ASC, id ASC
+       LIMIT 300`,
+      [userId]
+    );
+
+    const messages = (rows || []).map((r) => ({
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      content: String(r.content || ''),
+      createdAt: r.created_at,
+    }));
+
+    return res.json({ success: true, messages });
+  } catch (err) {
+    console.error('Erreur getChatHistory:', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
 
 /** Vérifier l'éligibilité (abonnement actif Trimestriel ou Annuel) */
 const checkEligibility = async (req, res) => {
@@ -26,10 +191,22 @@ const checkEligibility = async (req, res) => {
     const type = rows[0]?.type || null;
     const eligible = isEligibleForCoachIa(type);
 
+    let quota = null;
+    if (eligible && String(type).toLowerCase() === 'trimestriel') {
+      const used = await getCoachIaPromptUsage24h(userId);
+      quota = {
+        limit: TRIMESTRIEL_DAILY_PROMPT_LIMIT,
+        used,
+        remaining: Math.max(0, TRIMESTRIEL_DAILY_PROMPT_LIMIT - used),
+        windowHours: 24,
+      };
+    }
+
     res.json({
       success: true,
       eligible,
       typeAbonnement: type,
+      quota,
       message: eligible ? null : 'Le Coach IA est réservé aux abonnements Trimestriel et Annuel.',
     });
   } catch (err) {
@@ -57,6 +234,20 @@ const genererProgramme = async (req, res) => {
         success: false,
         message: 'Le Coach IA est réservé aux abonnements Trimestriel et Annuel.',
       });
+    }
+
+    const abonnementType = String(abos[0].type || '');
+    const isTrimestriel = abonnementType.toLowerCase() === 'trimestriel';
+    let usedBefore = null;
+    if (isTrimestriel) {
+      usedBefore = await getCoachIaPromptUsage24h(userId);
+      if (usedBefore >= TRIMESTRIEL_DAILY_PROMPT_LIMIT) {
+        return res.status(429).json({
+          success: false,
+          message: 'Limite atteinte: 10 prompts maximum sur 24h pour le forfait Trimestriel.',
+          quota: buildTrimestrielQuota(usedBefore),
+        });
+      }
     }
 
     const { poids, taille, objectifs, problemesSante, sexe, age } = req.body || {};
@@ -145,19 +336,64 @@ const chat = async (req, res) => {
       });
     }
 
+    const abonnementType = String(abos[0].type || '');
+    const isTrimestriel = abonnementType.toLowerCase() === 'trimestriel';
+    let usedBefore = null;
+    if (isTrimestriel) {
+      usedBefore = await getCoachIaPromptUsage24h(userId);
+      if (usedBefore >= TRIMESTRIEL_DAILY_PROMPT_LIMIT) {
+        return res.status(429).json({
+          success: false,
+          message: 'Limite atteinte: 10 prompts maximum sur 24h pour le forfait Trimestriel.',
+          quota: {
+            limit: TRIMESTRIEL_DAILY_PROMPT_LIMIT,
+            used: usedBefore,
+            remaining: 0,
+            windowHours: 24,
+          },
+        });
+      }
+    }
+
     const { messages, profil } = req.body || {};
     const msgList = Array.isArray(messages) ? messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') : [];
     if (msgList.length === 0) {
       return res.status(400).json({ success: false, message: 'Aucun message.' });
     }
 
+    const lastUserMessage = [...msgList].reverse().find((m) => m.role === 'user');
+    if (!lastUserMessage) {
+      return res.status(400).json({ success: false, message: 'Aucun message utilisateur.' });
+    }
+
+    // Ne bloque que les sujets clairement hors sport/entraînement/nutrition pour éviter les faux rejets.
+    if (isClearlyOffTopic(lastUserMessage.content)) {
+      const quota = isTrimestriel ? buildTrimestrielQuota(usedBefore) : null;
+      const refusalReply = 'Je peux répondre uniquement aux sujets de sport, d\'entraînement et de nutrition sportive (exercices, programme, séances, technique, progression, récupération, alimentation adaptée au sport).';
+
+      try {
+        await saveCoachIaMessage(userId, 'user', lastUserMessage.content);
+        await saveCoachIaMessage(userId, 'assistant', refusalReply);
+      } catch (historyErr) {
+        console.warn('Coach IA history save skipped:', historyErr.message);
+      }
+
+      return res.json({
+        success: true,
+        reply: refusalReply,
+        quota,
+      });
+    }
+
     const geminiKey = process.env.GEMINI_API_KEY;
     let reply = '';
 
-    const systemContent = `Tu es un coach sportif et nutritionniste bienveillant et professionnel. Tu réponds en français, de façon claire et encourageante.
-Tu peux donner des conseils d'entraînement, de nutrition, de régime alimentaire et de compléments en rappelant de consulter un médecin si besoin.
-Tu t'adaptes au niveau et aux objectifs de la personne. Si on te donne un profil (poids, taille, objectifs, problèmes de santé), tu en tiens compte dans tes réponses.
-Réponds de manière conversationnelle, pas trop longue sauf si on te demande un programme détaillé.`;
+    const systemContent = `Tu es un coach sportif spécialisé en sport, entraînement et nutrition sportive. Tu réponds en français, de façon claire et encourageante.
+  Tu dois répondre seulement aux sujets liés à l'entraînement et à la nutrition sportive: exercices, technique, planification de séances, progression, récupération, prévention des blessures, principes alimentaires pour la performance/récupération.
+  Si une question sort de ce périmètre, tu refuses poliment et tu rediriges vers un sujet sport/entraînement/nutrition sportive.
+  Tu peux proposer un programme alimentaire sportif type (repas, portions, timing) mais sans diagnostic médical ni promesse thérapeutique.
+  Tu t'adaptes au niveau et aux objectifs de la personne. Si on te donne un profil (poids, taille, objectifs, problèmes de santé), tu en tiens compte dans tes réponses.
+  Réponds de manière conversationnelle, pas trop longue sauf si on te demande un programme détaillé.`;
 
     const profilStr = profil && typeof profil === 'object'
       ? `Profil du membre (à prendre en compte): Poids ${profil.poids ?? '?'} kg, Taille ${profil.taille ?? '?'} cm, Objectifs: ${profil.objectifs || 'non précisés'}, Problèmes de santé: ${profil.problemesSante || 'aucun'}, Sexe: ${profil.sexe || '?'}, Âge: ${profil.age ?? '?'}.`
@@ -169,15 +405,34 @@ Réponds de manière conversationnelle, pas trop longue sauf si on te demande un
       const result = await gemini.chat(systemInstruction, history);
       if (!result.ok) {
         console.error('Coach IA Gemini:', result.error);
-        reply = 'Désolé, le service de réponse est temporairement indisponible. Vérifiez que la clé Gemini (GEMINI_API_KEY) et le modèle (GEMINI_MODEL) sont corrects dans le .env du serveur. Tu peux réessayer dans un instant.';
+        reply = buildLocalTrainingFallback(lastUserMessage.content, profil);
       } else {
         reply = result.text || 'Désolé, je n\'ai pas pu générer de réponse.';
       }
     } else {
-      reply = `Le coach personnalisé n'est pas encore activé. Un administrateur peut l'activer gratuitement avec une clé Google (Gemini). En attendant, tu peux m'écrire — dès que c'est activé, je te répondrai en détail !`;
+      reply = buildLocalTrainingFallback(lastUserMessage.content, profil);
     }
 
-    res.json({ success: true, reply });
+    let quota = null;
+    if (isTrimestriel) {
+      // Si la réponse est un refus/hors périmètre, on n'utilise pas de prompt.
+      if (isRefusalReply(reply)) {
+        quota = buildTrimestrielQuota(usedBefore);
+      } else {
+        await registerCoachIaPrompt(userId);
+        const usedAfter = await getCoachIaPromptUsage24h(userId);
+        quota = buildTrimestrielQuota(usedAfter);
+      }
+    }
+
+    try {
+      await saveCoachIaMessage(userId, 'user', lastUserMessage.content);
+      await saveCoachIaMessage(userId, 'assistant', reply);
+    } catch (historyErr) {
+      console.warn('Coach IA history save skipped:', historyErr.message);
+    }
+
+    res.json({ success: true, reply, quota });
   } catch (err) {
     console.error('Erreur chat:', err);
     res.status(500).json({
@@ -190,5 +445,6 @@ Réponds de manière conversationnelle, pas trop longue sauf si on te demande un
 module.exports = {
   checkEligibility,
   genererProgramme,
+  getChatHistory,
   chat,
 };

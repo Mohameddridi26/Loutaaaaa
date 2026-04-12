@@ -1,8 +1,8 @@
-{
+﻿{
 	"info": {
 		"_postman_id": "fitzone-api-collection",
 		"name": "FITZONE API",
-		"description": "Collection complète des endpoints API FITZONE",
+		"description": "Collection complÃ¨te des endpoints API FITZONE",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -82,7 +82,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"name\": \"Hebdomadaire\",\n  \"price\": 50.00,\n  \"period\": \"/semaine\",\n  \"description\": \"Abonnement d'une semaine\",\n  \"popular\": false,\n  \"features\": [\n    \"Accès à la salle\",\n    \"Cours collectifs\"\n  ]\n}"
+							"raw": "{\n  \"name\": \"Hebdomadaire\",\n  \"price\": 50.00,\n  \"period\": \"/semaine\",\n  \"description\": \"Abonnement d'une semaine\",\n  \"popular\": false,\n  \"features\": [\n    \"AccÃ¨s Ã  la salle\",\n    \"Cours collectifs\"\n  ]\n}"
 						},
 						"url": {
 							"raw": "{{base_url}}/api/tarifs",
@@ -108,7 +108,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"name\": \"Mensuel\",\n  \"price\": 180.00,\n  \"period\": \"/mois\",\n  \"description\": \"Nouvelle description\",\n  \"popular\": true,\n  \"actif\": true,\n  \"features\": [\n    \"Accès illimité\",\n    \"Cours collectifs\",\n    \"Vestiaires\"\n  ]\n}"
+							"raw": "{\n  \"name\": \"Mensuel\",\n  \"price\": 180.00,\n  \"period\": \"/mois\",\n  \"description\": \"Nouvelle description\",\n  \"popular\": true,\n  \"actif\": true,\n  \"features\": [\n    \"AccÃ¨s illimitÃ©\",\n    \"Cours collectifs\",\n    \"Vestiaires\"\n  ]\n}"
 						},
 						"url": {
 							"raw": "{{base_url}}/api/tarifs/:id",
@@ -187,7 +187,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"nom\": \"Nouveau Nom\",\n  \"prenom\": \"Nouveau Prénom\",\n  \"telephone\": \"0612345678\",\n  \"cin\": \"AB123456\"\n}"
+							"raw": "{\n  \"nom\": \"Nouveau Nom\",\n  \"prenom\": \"Nouveau PrÃ©nom\",\n  \"telephone\": \"0612345678\",\n  \"cin\": \"AB123456\"\n}"
 						},
 						"url": {
 							"raw": "{{base_url}}/api/users/:id",
@@ -516,7 +516,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"type\": \"probleme_technique\",\n  \"titre\": \"Problème avec la machine\",\n  \"description\": \"La machine de musculation ne fonctionne pas correctement\"\n}"
+							"raw": "{\n  \"type\": \"probleme_technique\",\n  \"titre\": \"ProblÃ¨me avec la machine\",\n  \"description\": \"La machine de musculation ne fonctionne pas correctement\"\n}"
 						},
 						"url": {
 							"raw": "{{base_url}}/api/reports",
@@ -549,7 +549,7 @@
 	"variable": [
 		{
 			"key": "base_url",
-			"value": "http://localhost:3000",
+			"value": "https://ngoc-nonemotional-nonresolvably.ngrok-free.dev",
 			"type": "string"
 		},
 		{
@@ -559,3 +559,4 @@
 		}
 	]
 }
+

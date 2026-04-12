@@ -22,6 +22,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { api, getDocumentUrl } from "@/lib/api";
 import { useInscriptions } from "@/contexts/InscriptionsContext";
@@ -38,6 +39,7 @@ interface Dossier {
 
 interface Demande {
   id: string;
+  status?: "PENDING" | "APPROVED" | "REJECTED";
   nom: string;
   prenom: string;
   email: string;
@@ -202,6 +204,11 @@ const DemandesInscriptionPage = () => {
                           <h3 className="font-display font-bold text-lg">
                             {d.prenom} {d.nom}
                           </h3>
+                          <div className="mt-1">
+                            <Badge variant="outline" className="bg-amber-500/20 text-amber-600 border-amber-500/30">
+                              {d.status || "PENDING"}
+                            </Badge>
+                          </div>
                           <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-0.5">
                             <Mail className="w-3.5 h-3.5" />
                             {d.email}

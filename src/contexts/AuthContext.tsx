@@ -174,8 +174,9 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         return userData;
       }
       return null;
-    } catch {
-      return null;
+    } catch (err: unknown) {
+      const e = err as { data?: { message?: string }; message?: string };
+      throw new Error(e?.data?.message ?? e?.message ?? "Erreur de connexion");
     } finally {
       setIsLoading(false);
     }

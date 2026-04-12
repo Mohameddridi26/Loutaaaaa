@@ -253,15 +253,34 @@ async function runMigrations() {
       CREATE TABLE IF NOT EXISTS presences (
         id VARCHAR(50) PRIMARY KEY,
         user_id VARCHAR(50) NOT NULL,
+        passage_type VARCHAR(10) NOT NULL DEFAULT 'ENTREE' COMMENT 'ENTREE ou SORTIE',
         scanned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         scanned_by VARCHAR(50) NULL COMMENT 'admin ou coach qui a scanné',
         INDEX idx_user (user_id),
+        INDEX idx_passage_type (passage_type),
         INDEX idx_scanned_at (scanned_at)
       )
     `);
     console.log('Migration: table presences créée.');
   } catch (e) {
     if (!e.message.includes('already exists')) console.error('Migration presences:', e.message);
+  }
+
+  try {
+    const [cols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'presences' AND COLUMN_NAME = 'passage_type'`
+    );
+    if (cols.length === 0) {
+      await pool.execute(`
+        ALTER TABLE presences
+          ADD COLUMN passage_type VARCHAR(10) NOT NULL DEFAULT 'ENTREE' COMMENT 'ENTREE ou SORTIE' AFTER user_id,
+          ADD INDEX idx_passage_type (passage_type)
+      `);
+      console.log('Migration: passage_type ajouté à presences');
+    }
+  } catch (e) {
+    console.error('Migration passage_type presences:', e.message);
   }
 
   // Table email_queue (file d'attente des emails)
@@ -286,6 +305,54 @@ async function runMigrations() {
     console.log('Migration: table email_queue créée.');
   } catch (e) {
     if (!e.message.includes('already exists')) console.error('Migration email_queue:', e.message);
+  }
+
+  // Table auth_login_attempts (verrouillage progressif des connexions)
+  try {
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS auth_login_attempts (
+        email VARCHAR(255) PRIMARY KEY,
+        failed_attempts INT NOT NULL DEFAULT 0,
+        lock_until DATETIME NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_lock_until (lock_until)
+      )
+    `);
+    console.log('Migration: table auth_login_attempts créée.');
+  } catch (e) {
+    if (!e.message.includes('already exists')) console.error('Migration auth_login_attempts:', e.message);
+  }
+
+  // Table coach_ia_prompt_usage (quota prompts Coach IA pour forfait Trimestriel)
+  try {
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS coach_ia_prompt_usage (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id VARCHAR(50) NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_user_created (user_id, created_at)
+      )
+    `);
+    console.log('Migration: table coach_ia_prompt_usage créée.');
+  } catch (e) {
+    if (!e.message.includes('already exists')) console.error('Migration coach_ia_prompt_usage:', e.message);
+  }
+
+  // Historique des messages Coach IA
+  try {
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS coach_ia_messages (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id VARCHAR(50) NOT NULL,
+        role ENUM('user', 'assistant') NOT NULL,
+        content TEXT NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_user_created (user_id, created_at)
+      )
+    `);
+    console.log('Migration: table coach_ia_messages créée.');
+  } catch (e) {
+    if (!e.message.includes('already exists')) console.error('Migration coach_ia_messages:', e.message);
   }
 
   // Séances : rappel envoyé (pour éviter doublons dans le cron)

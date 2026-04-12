@@ -15,7 +15,8 @@ const ScanBadgePage = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
-  const [lastScan, setLastScan] = useState<{ nom: string; success: boolean } | null>(null);
+  const [passageType, setPassageType] = useState<"ENTREE" | "SORTIE">("ENTREE");
+  const [lastScan, setLastScan] = useState<{ nom: string; success: boolean; passageType: "ENTREE" | "SORTIE"; scannedAt?: string } | null>(null);
 
   useEffect(() => {
     const container = document.getElementById(SCANNER_CONTAINER_ID);
@@ -50,17 +51,22 @@ const ScanBadgePage = () => {
         }
 
         api
-          .post<{ success: boolean; message?: string; presence?: { membreNom: string } }>("/api/presences", { userId })
+          .post<{ success: boolean; message?: string; presence?: { membreNom: string; passageType: "ENTREE" | "SORTIE"; scannedAt: string } }>("/api/presences", {
+            userId,
+            passageType,
+          })
           .then((res) => {
             if (res.success) {
               const nom = res.presence?.membreNom || "Membre";
-              setLastScan({ nom, success: true });
+              const type = res.presence?.passageType ?? passageType;
+              const typeLabel = type === "SORTIE" ? "Sortie" : "Entrée";
+              setLastScan({ nom, success: true, passageType: type, scannedAt: res.presence?.scannedAt });
               toast({
-                title: "Passage enregistré",
+                title: `${typeLabel} enregistrée`,
                 description: `${nom} — bien reçu.`,
               });
             } else {
-              setLastScan({ nom: "?", success: false });
+              setLastScan({ nom: "?", success: false, passageType });
               toast({
                 variant: "destructive",
                 title: "Erreur",
@@ -69,7 +75,7 @@ const ScanBadgePage = () => {
             }
           })
           .catch(() => {
-            setLastScan({ nom: "?", success: false });
+            setLastScan({ nom: "?", success: false, passageType });
             toast({
               variant: "destructive",
               title: "Erreur",
@@ -85,7 +91,7 @@ const ScanBadgePage = () => {
       scanner.clear().catch(() => {});
       scannerRef.current = null;
     };
-  }, [toast]);
+  }, [toast, passageType]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -104,6 +110,24 @@ const ScanBadgePage = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
+                <span className="text-sm text-muted-foreground mr-2">Type de passage :</span>
+                <Button
+                  type="button"
+                  variant={passageType === "ENTREE" ? "default" : "outline"}
+                  onClick={() => setPassageType("ENTREE")}
+                >
+                  Entrée
+                </Button>
+                <Button
+                  type="button"
+                  variant={passageType === "SORTIE" ? "default" : "outline"}
+                  onClick={() => setPassageType("SORTIE")}
+                >
+                  Sortie
+                </Button>
+              </div>
+
               {lastScan && (
                 <div
                   className={`flex items-center gap-2 rounded-lg p-3 ${
@@ -116,7 +140,9 @@ const ScanBadgePage = () => {
                     <XCircle className="w-5 h-5 shrink-0" />
                   )}
                   <span className="text-sm font-medium">
-                    {lastScan.success ? `Passage enregistré : ${lastScan.nom}` : "Échec de l'enregistrement"}
+                    {lastScan.success
+                      ? `${lastScan.passageType === "SORTIE" ? "Sortie" : "Entrée"} enregistrée : ${lastScan.nom}${lastScan.scannedAt ? ` (${new Date(lastScan.scannedAt).toLocaleString("fr-FR")})` : ""}`
+                      : "Échec de l'enregistrement"}
                   </span>
                 </div>
               )}

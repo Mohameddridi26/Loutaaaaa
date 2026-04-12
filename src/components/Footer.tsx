@@ -122,12 +122,12 @@ const Footer = () => {
             © 2026 FitZone. Tous droits réservés.
           </p>
           <div className="flex gap-6 text-sm">
-            <a href="#" className="text-muted-foreground hover:text-primary transition-colors">
+            <Link to="/politique-confidentialite" className="text-muted-foreground hover:text-primary transition-colors">
               Politique de confidentialité
-            </a>
-            <a href="#" className="text-muted-foreground hover:text-primary transition-colors">
+            </Link>
+            <Link to="/conditions-utilisation" className="text-muted-foreground hover:text-primary transition-colors">
               Conditions d'utilisation
-            </a>
+            </Link>
           </div>
         </div>
       </div>

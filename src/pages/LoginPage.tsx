@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+
 const LoginPage = () => {
   const { login } = useAuth();
   const { toast } = useToast();
@@ -24,46 +25,56 @@ const LoginPage = () => {
     e.preventDefault();
     setIsSubmitting(true);
 
-    const loggedInUser = await login(email, password);
-    setIsSubmitting(false);
+    try {
+      const loggedInUser = await login(email, password);
 
-    if (loggedInUser) {
-      if (loggedInUser.role === "membre") {
-        const statut = loggedInUser.statut_membre ?? null;
-        if (statut === "EN_ATTENTE") {
-          toast({
-            title: "Demande en attente",
-            description: "Votre demande est en attente de validation. Vous pourrez accéder à l'espace membre une fois acceptée.",
-            variant: "default",
-          });
-          return;
-        }
-        if (statut === "REFUSE") {
-          toast({
-            variant: "destructive",
-            title: "Demande refusée",
-            description: "Votre demande a été refusée. Contactez l'accueil pour plus d'informations.",
-          });
-          return;
-        }
-        toast({ title: "Connexion réussie", description: "Bienvenue sur votre espace membre !" });
-        navigate("/espace-membre", { replace: true });
-      } else {
-        toast({ title: "Connexion réussie", description: "Bienvenue !" });
-        if (loggedInUser.role === "admin") {
-          navigate(from === "/" || from === "/login" ? "/admin" : from, { replace: true });
-        } else if (loggedInUser.role === "coach") {
-          navigate("/espace-coach", { replace: true });
+      if (loggedInUser) {
+        if (loggedInUser.role === "membre") {
+          const statut = loggedInUser.statut_membre ?? null;
+          if (statut === "EN_ATTENTE") {
+            toast({
+              title: "Demande en attente",
+              description: "Votre demande est en attente de validation. Vous pourrez accéder à l'espace membre une fois acceptée.",
+              variant: "default",
+            });
+            return;
+          }
+          if (statut === "REFUSE") {
+            toast({
+              variant: "destructive",
+              title: "Demande refusée",
+              description: "Votre demande a été refusée. Contactez l'accueil pour plus d'informations.",
+            });
+            return;
+          }
+          toast({ title: "Connexion réussie", description: "Bienvenue sur votre espace membre !" });
+          navigate("/espace-membre", { replace: true });
         } else {
-          navigate(from, { replace: true });
+          toast({ title: "Connexion réussie", description: "Bienvenue !" });
+          if (loggedInUser.role === "admin") {
+            navigate(from === "/" || from === "/login" ? "/admin" : from, { replace: true });
+          } else if (loggedInUser.role === "coach") {
+            navigate("/espace-coach", { replace: true });
+          } else {
+            navigate(from, { replace: true });
+          }
         }
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erreur de connexion",
+          description: "Email ou mot de passe incorrect.",
+        });
       }
-    } else {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Email ou mot de passe incorrect.";
       toast({
         variant: "destructive",
         title: "Erreur de connexion",
-        description: "Email ou mot de passe incorrect.",
+        description: message,
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -164,7 +175,7 @@ const LoginPage = () => {
               </form>
 
               <p className="text-center text-sm text-muted-foreground mt-6">
-                Pas encore inscrit ?{" "}
+                Pas encore inscrit?{" "}
                 <Link to="/inscription" className="text-primary hover:underline">
                   S'inscrire maintenant
                 </Link>

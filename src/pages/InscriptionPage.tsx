@@ -30,11 +30,29 @@ import { useToast } from "@/hooks/use-toast";
 import { useState, useRef, useEffect } from "react";
 import { validerDetailsPaiement, methodesPaiementConfig } from "@/lib/paiement";
 import { useTarifs } from "@/contexts/TarifsContext";
+import {
+  type PendingInscriptionWorkflowPayload,
+  savePendingInscriptionWorkflow,
+  clearPendingInscriptionWorkflow,
+} from "@/lib/inscriptionPaymentWorkflow";
 
 const methodesPaiement = ["carte_bancaire", "especes"] as const;
 const strongPasswordRegex = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const cinRegex = /^(044|099|144|188)\d{5}$/;
 const telephoneRegex = /^[9524]\d{7}$/;
+
+const parseAmountTnd = (raw: unknown): number | null => {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
+  const source = String(raw ?? "").trim();
+  if (!source) return null;
+
+  // Keep only digits and decimal separators, then normalize comma to dot.
+  const normalized = source.replace(/[^\d.,]/g, "").replace(/,/g, ".");
+  const parsed = parseFloat(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
 
 const inscriptionSchema = z.object({
   nom: z.string().min(2, "Le nom doit contenir au moins 2 caractères"),
@@ -86,6 +104,7 @@ const InscriptionPage = () => {
   const { plans } = useTarifs();
   const { register: registerUser } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPaymeeRedirecting, setIsPaymeeRedirecting] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const certificatInputRef = useRef<HTMLInputElement>(null);
   const assuranceInputRef = useRef<HTMLInputElement>(null);
@@ -127,7 +146,169 @@ const InscriptionPage = () => {
     }
   }, [forfaitFromUrl, plans.length, form]);
 
+  const uploadFilesForPendingWorkflow = async (data: Partial<InscriptionFormValues>) => {
+    let profilePhotoPath: string | null = null;
+    let photoPath: string | null = null;
+    let certificatMedicalPath: string | null = null;
+    let assurancePath: string | null = null;
+
+    const uploadFormData = new FormData();
+
+    if (data.profilePhoto?.length) {
+      uploadFormData.append("profile_photo", data.profilePhoto[0]);
+    }
+    if (data.photo?.length) {
+      uploadFormData.append("photo", data.photo[0]);
+    }
+    if (data.certificatMedical?.length) {
+      uploadFormData.append("certificat_medical", data.certificatMedical[0]);
+    }
+    if (data.assurance?.length) {
+      uploadFormData.append("assurance", data.assurance[0]);
+    }
+
+    if (uploadFormData.has("profile_photo") || uploadFormData.has("photo") || uploadFormData.has("certificat_medical") || uploadFormData.has("assurance")) {
+      const uploadRes = await api.post<{ success: boolean; files?: Record<string, string> }>(
+        "/api/upload/inscription",
+        uploadFormData
+      );
+      if (!uploadRes.success) {
+        throw new Error("Impossible d'uploader les documents avant le paiement.");
+      }
+      profilePhotoPath = uploadRes.files?.profile_photo ?? null;
+      photoPath = uploadRes.files?.photo ?? null;
+      certificatMedicalPath = uploadRes.files?.certificat_medical ?? null;
+      assurancePath = uploadRes.files?.assurance ?? null;
+    }
+
+    return {
+      profilePhotoPath,
+      photoPath,
+      certificatMedicalPath,
+      assurancePath,
+    };
+  };
+
+  const redirectToPaymee = async (data: Partial<InscriptionFormValues>) => {
+    const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
+    if (!planPourPaiement) {
+      toast({
+        variant: "destructive",
+        title: "Forfait requis",
+        description: "Sélectionnez un forfait pour payer par carte.",
+      });
+      return;
+    }
+
+    setIsPaymeeRedirecting(true);
+    try {
+      const amountTnd = parseAmountTnd(planPourPaiement.price);
+      const email = String(data.email || "").trim();
+      if (amountTnd == null || !email) {
+        if (!email) {
+          form.setFocus("email");
+        }
+        const missing = [
+          amountTnd == null ? "amount" : null,
+          !email ? "email" : null,
+        ].filter(Boolean).join(", ");
+        toast({
+          variant: "destructive",
+          title: "Paiement Paymee",
+          description: `Champs obligatoires manquants: ${missing}`,
+        });
+        return;
+      }
+
+      const base = window.location.origin;
+      const orderId = `inscription-${Date.now()}`;
+      const uploadedFiles = await uploadFilesForPendingWorkflow(data);
+
+      const pendingPayload: PendingInscriptionWorkflowPayload = {
+        version: 1,
+        createdAt: new Date().toISOString(),
+        inscription: {
+          nom: String(data.nom || "").trim(),
+          prenom: String(data.prenom || "").trim(),
+          email,
+          password: String(data.password || ""),
+          telephone: String(data.telephone || "").trim(),
+          cin: String(data.cin || "").trim(),
+          dateOfBirth: String(data.dateOfBirth || ""),
+          typeAbonnementDemande: planPourPaiement.name,
+          methodePaiement: "carte_bancaire",
+          certificatMedical: !!data.certificatMedical?.length,
+          assurance: !!data.assurance?.length,
+          photo: !!data.photo?.length,
+          profilePhotoPath: uploadedFiles.profilePhotoPath,
+          photoPath: uploadedFiles.photoPath,
+          certificatMedicalPath: uploadedFiles.certificatMedicalPath,
+          assurancePath: uploadedFiles.assurancePath,
+        },
+        payment: {
+          amount: amountTnd,
+          orderId,
+          paymeeToken: null,
+          transactionId: null,
+        },
+      };
+      savePendingInscriptionWorkflow(pendingPayload);
+
+      const paymentBody: Record<string, unknown> = {
+        amount: amountTnd,
+        plan_type: planPourPaiement.name,
+        first_name: data.prenom || "John",
+        last_name: data.nom || "Doe",
+        email,
+        phone: data.telephone || "11111111",
+        note: `abonnement salle - ${planPourPaiement.name}`,
+        orderId,
+        return_url: `${base}/payment-success`,
+        cancel_url: `${base}/payment-fail`,
+      };
+      console.log("create-payment request body:", paymentBody);
+
+      const paymentRes = await api.post<{ success: boolean; payment_url?: string; message?: string; paymee_token?: string; order_id?: string }>(
+        "/api/paiements/create-payment",
+        paymentBody,
+        {
+          headers: {
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      if (paymentRes.success && paymentRes.payment_url) {
+        savePendingInscriptionWorkflow({
+          ...pendingPayload,
+          payment: {
+            ...pendingPayload.payment,
+            paymeeToken: paymentRes.paymee_token ?? null,
+            orderId: paymentRes.order_id ?? pendingPayload.payment.orderId,
+          },
+        });
+        window.location.href = paymentRes.payment_url;
+        return;
+      }
+
+      throw new Error(paymentRes.message || "Impossible de créer le paiement Paymee.");
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string; message?: string }; message?: string };
+      const msg = e?.data?.error ?? e?.data?.message ?? e?.message ?? "Erreur lors de l'initialisation du paiement Paymee.";
+      toast({
+        variant: "destructive",
+        title: "Paiement Paymee",
+        description: msg,
+      });
+      clearPendingInscriptionWorkflow();
+    } finally {
+      setIsPaymeeRedirecting(false);
+    }
+  };
+
   const onSubmit = async (data: InscriptionFormValues) => {
+    const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
+
     if (!data.methodePaiement) {
       toast({
         variant: "destructive",
@@ -137,55 +318,26 @@ const InscriptionPage = () => {
       return;
     }
     const paymentDetails: Record<string, string> = {};
-    if (data.methodePaiement === "carte_bancaire") {
-      paymentDetails.numeroCarte = data.numeroCarte ?? "";
-      paymentDetails.dateExpiration = data.dateExpiration ?? "";
-      paymentDetails.cvv = data.cvv ?? "";
-      paymentDetails.titulaire = data.titulaire ?? "";
-    } else if (data.methodePaiement === "especes") {
+    if (data.methodePaiement === "especes") {
       paymentDetails.montant = data.montant ?? "";
       paymentDetails.note = data.note ?? "";
     }
-    const paymentResult = validerDetailsPaiement(data.methodePaiement, paymentDetails);
-    if (!paymentResult.success) {
-      toast({
-        variant: "destructive",
-        title: "Paiement invalide",
-        description: paymentResult.error,
-      });
-      return;
+
+    if (data.methodePaiement === "especes") {
+      const paymentResult = validerDetailsPaiement(data.methodePaiement, paymentDetails);
+      if (!paymentResult.success) {
+        toast({
+          variant: "destructive",
+          title: "Paiement invalide",
+          description: paymentResult.error,
+        });
+        return;
+      }
     }
 
-    // Paiement par carte : valider la carte auprès de la base (carte_bancaire_test) AVANT de créer le compte
     if (data.methodePaiement === "carte_bancaire") {
-      const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
-      if (!planPourPaiement) {
-        toast({
-          variant: "destructive",
-          title: "Forfait requis",
-          description: "Sélectionnez un forfait pour payer par carte.",
-        });
-        return;
-      }
-      const montantNum = parseFloat(String(planPourPaiement.price).replace(/\s/g, "")) || 0;
-      try {
-        await api.post("/api/paiements/valider-carte", {
-          montant: montantNum,
-          numero_carte: data.numeroCarte,
-          date_expiration: data.dateExpiration,
-          titulaire: data.titulaire,
-          cvv: data.cvv,
-        });
-      } catch (err: unknown) {
-        const e = err as { data?: { message?: string }; message?: string };
-        const msg = e?.data?.message ?? e?.message ?? "Carte invalide ou solde insuffisant.";
-        toast({
-          variant: "destructive",
-          title: "Paiement refusé",
-          description: msg,
-        });
-        return;
-      }
+      await redirectToPaymee(data);
+      return;
     }
 
     setIsSubmitting(true);
@@ -246,32 +398,7 @@ const InscriptionPage = () => {
         return;
       }
 
-      // 4. Si paiement par carte : enregistrer le paiement et déduire le solde (utilisateur maintenant connecté)
-      const planPourPaiement = plans.find((p) => p.name === (data.forfait || forfaitFromUrl));
-      if (data.methodePaiement === "carte_bancaire" && planPourPaiement) {
-        const montantNum = parseFloat(String(planPourPaiement.price).replace(/\s/g, "")) || 0;
-        try {
-          await api.post("/api/paiements", {
-            montant: montantNum,
-            numero_carte: data.numeroCarte,
-            date_expiration: data.dateExpiration,
-            titulaire: data.titulaire,
-            cvv: data.cvv,
-          });
-        } catch (err: unknown) {
-          const e = err as { data?: { message?: string }; message?: string };
-          const msg = e?.data?.message ?? e?.message ?? "Paiement refusé.";
-          toast({
-            variant: "destructive",
-            title: "Paiement refusé",
-            description: msg,
-          });
-          setIsSubmitting(false);
-          return;
-        }
-      }
-
-      // 5. Upload des documents (photo, certificat, assurance)
+      // 4. Upload des documents (photo, certificat, assurance)
       const formData = new FormData();
       if (data.photo?.length) formData.append("photo", data.photo[0]);
       if (data.certificatMedical?.length) formData.append("certificat_medical", data.certificatMedical[0]);
@@ -288,7 +415,7 @@ const InscriptionPage = () => {
         }
       }
 
-      // 6. Créer l'inscription (dossier) liée au membre avec les chemins des documents
+      // 5. Créer l'inscription (dossier) liée au membre avec les chemins des documents
       await api.post("/api/inscriptions", {
         user_id: user.id,
         nom: data.nom,
@@ -671,7 +798,7 @@ const InscriptionPage = () => {
                           </SelectContent>
                         </Select>
                         <FormDescription>
-                          Obligatoire pour le paiement par carte. Le montant sera déduit de la carte de test.
+                          Obligatoire si vous choisissez un forfait, puis le paiement par carte se fera sur Paymee.
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -685,7 +812,7 @@ const InscriptionPage = () => {
                       <FormItem>
                         <FormLabel>Méthode de paiement *</FormLabel>
                         <Select
-                          value={field.value}
+                          value={field.value ?? ""}
                           onValueChange={field.onChange}
                         >
                           <SelectTrigger>
@@ -694,7 +821,7 @@ const InscriptionPage = () => {
                           <SelectContent>
                             <SelectItem value="carte_bancaire">
                               <span className="flex items-center gap-2">
-                                <CreditCard className="w-4 h-4" /> Carte bancaire
+                                <CreditCard className="w-4 h-4" /> Carte bancaire (Paymee)
                               </span>
                             </SelectItem>
                             <SelectItem value="especes">
@@ -721,61 +848,45 @@ const InscriptionPage = () => {
                       </ul>
 
                       {methodePaiement === "carte_bancaire" && (
-                        <div className="grid gap-4 pt-2">
-                          <FormField
-                            control={form.control}
-                            name="numeroCarte"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Numéro de carte (13–19 chiffres)</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="1234567890123456" {...field} maxLength={19} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <div className="grid md:grid-cols-2 gap-4">
-                            <FormField
-                              control={form.control}
-                              name="dateExpiration"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Expiration (MM/AA)</FormLabel>
-                                  <FormControl>
-                                    <Input placeholder="12/28" {...field} maxLength={5} />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                            <FormField
-                              control={form.control}
-                              name="cvv"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>CVV (3 ou 4 chiffres)</FormLabel>
-                                  <FormControl>
-                                    <Input placeholder="123" type="password" {...field} maxLength={4} />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
+                        <div className="space-y-3">
+                          <div className="rounded-md border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">
+                            Vous serez redirigé vers Paymee pour finaliser le paiement par carte bancaire.
+                            Aucun numéro de carte n'est saisi sur ce formulaire.
                           </div>
-                          <FormField
-                            control={form.control}
-                            name="titulaire"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Titulaire de la carte</FormLabel>
-                                <FormControl>
-                                  <Input placeholder="Jean Dupont" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
+                          <Button
+                            type="button"
+                            className="w-full"
+                            onClick={async () => {
+                              const formOk = await form.trigger(
+                                [
+                                  "nom",
+                                  "prenom",
+                                  "email",
+                                  "password",
+                                  "telephone",
+                                  "cin",
+                                  "dateOfBirth",
+                                  "forfait",
+                                  "methodePaiement",
+                                  "photo",
+                                  "certificatMedical",
+                                ],
+                                { shouldFocus: true }
+                              );
+                              if (!formOk) {
+                                toast({
+                                  variant: "destructive",
+                                  title: "Formulaire incomplet",
+                                  description: "Veuillez compléter les champs requis avant de continuer vers Paymee.",
+                                });
+                                return;
+                              }
+                              void redirectToPaymee(form.getValues());
+                            }}
+                            disabled={isPaymeeRedirecting}
+                          >
+                            {isPaymeeRedirecting ? "Redirection vers Paymee..." : "Continuer vers Paymee"}
+                          </Button>
                         </div>
                       )}
 

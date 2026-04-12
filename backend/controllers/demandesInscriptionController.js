@@ -93,6 +93,7 @@ const getDemandesInscription = async (req, res) => {
 
     const demandes = rows.map((r) => ({
       id: r.id,
+      status: 'PENDING',
       nom: r.nom,
       prenom: r.prenom,
       email: r.email,
@@ -200,6 +201,7 @@ const acceptDemande = async (req, res) => {
     res.json({
       success: true,
       message: 'Demande acceptée. Abonnement actif créé.',
+      status: 'APPROVED',
       membre: {
         id: userId,
         numero_membre,
@@ -245,6 +247,7 @@ const refuseDemande = async (req, res) => {
     res.json({
       success: true,
       message: 'Demande refusée',
+      status: 'REJECTED',
     });
   } catch (error) {
     console.error('Erreur refuseDemande:', error);

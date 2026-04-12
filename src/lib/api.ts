@@ -8,8 +8,8 @@ const envApiUrl =
     ? String(import.meta.env.VITE_API_URL)
     : "";
 
-// Accept both values with or without /api, and keep a safe local fallback.
-const rawApiUrl = (envApiUrl || "http://localhost:3000/api").trim().replace(/\/+$/, "");
+// Default to relative /api so frontend works behind ngrok without hardcoded localhost.
+const rawApiUrl = (envApiUrl || "/api").trim().replace(/\/+$/, "");
 const BASE_URL = /\/api$/i.test(rawApiUrl) ? rawApiUrl : `${rawApiUrl}/api`;
 export const apiBaseUrl = BASE_URL;
 const PUBLIC_BASE_URL = BASE_URL.replace(/\/api$/i, "");
