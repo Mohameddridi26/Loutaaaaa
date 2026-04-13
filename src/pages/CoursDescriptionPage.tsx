@@ -57,9 +57,6 @@ const CoursDescriptionPage = () => {
                 <Button className="btn-primary-glow" asChild>
                   <Link to="/inscription">S'inscrire maintenant</Link>
                 </Button>
-                <Button variant="outline" asChild>
-                  <Link to="/planning">Voir le planning</Link>
-                </Button>
               </div>
             </div>
           </div>

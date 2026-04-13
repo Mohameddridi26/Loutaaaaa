@@ -57,6 +57,9 @@ const parseAmountTnd = (raw: unknown): number | null => {
 const inscriptionSchema = z.object({
   nom: z.string().min(2, "Le nom doit contenir au moins 2 caractères"),
   prenom: z.string().min(2, "Le prénom doit contenir au moins 2 caractères"),
+  sexe: z.enum(["homme", "femme"], {
+    errorMap: () => ({ message: "Sexe requis" }),
+  }),
   email: z.string().email("Email invalide"),
   password: z
     .string()
@@ -114,6 +117,7 @@ const InscriptionPage = () => {
     defaultValues: {
       nom: "",
       prenom: "",
+      sexe: undefined,
       email: "",
       password: "",
       telephone: "",
@@ -230,6 +234,7 @@ const InscriptionPage = () => {
         inscription: {
           nom: String(data.nom || "").trim(),
           prenom: String(data.prenom || "").trim(),
+          sexe: String(data.sexe || "").trim(),
           email,
           password: String(data.password || ""),
           telephone: String(data.telephone || "").trim(),
@@ -382,6 +387,7 @@ const InscriptionPage = () => {
       const user = await registerUser({
         nom: data.nom,
         prenom: data.prenom,
+        sexe: data.sexe,
         email: data.email,
         password: data.password,
         telephone: data.telephone,
@@ -512,6 +518,27 @@ const InscriptionPage = () => {
                           <FormControl>
                             <Input placeholder="Votre nom" {...field} />
                           </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="sexe"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Sexe</FormLabel>
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Sélectionnez votre sexe" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="homme">Homme</SelectItem>
+                              <SelectItem value="femme">Femme</SelectItem>
+                            </SelectContent>
+                          </Select>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -861,6 +888,7 @@ const InscriptionPage = () => {
                                 [
                                   "nom",
                                   "prenom",
+                                  "sexe",
                                   "email",
                                   "password",
                                   "telephone",

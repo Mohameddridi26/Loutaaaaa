@@ -16,6 +16,7 @@ export interface User {
   id: string;
   nom: string;
   prenom: string;
+  sexe?: string | null;
   email: string;
   role: UserRole;
   telephone?: string;
@@ -29,6 +30,7 @@ export interface User {
 interface RegisterData {
   nom: string;
   prenom: string;
+  sexe?: string;
   email: string;
   password: string;
   telephone?: string;
@@ -60,6 +62,7 @@ function mapBackendUserToUser(backendUser: {
   id: string;
   nom: string;
   prenom: string;
+  sexe?: string | null;
   email: string;
   role: string;
   telephone?: string;
@@ -73,6 +76,7 @@ function mapBackendUserToUser(backendUser: {
     id: backendUser.id,
     nom: backendUser.nom,
     prenom: backendUser.prenom,
+    sexe: backendUser.sexe ?? null,
     email: backendUser.email,
     role: backendUser.role as UserRole,
     telephone: backendUser.telephone,
@@ -190,6 +194,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         {
           nom: data.nom,
           prenom: data.prenom,
+          sexe: data.sexe,
           email: data.email,
           password: data.password,
           telephone: data.telephone,

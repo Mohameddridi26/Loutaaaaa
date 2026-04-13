@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { Bot, Clock3, List, MessageSquarePlus, Minimize2, Send, Sparkles, User } from "lucide-react";
+import { Bot, Clock3, List, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles, Trash2, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -13,7 +12,6 @@ import {
   CoachChatMessage,
   CoachChatConversation,
   createCoachChatConversation,
-  getDefaultCoachChatTitle,
   loadCoachChatState,
   saveCoachChatState,
 } from "@/lib/coachChatStorage";
@@ -21,25 +19,70 @@ import { cn } from "@/lib/utils";
 
 const WELCOME_MESSAGE = "Bonjour ! Je suis ton coach IA. Pose-moi une question sur l’entraînement, le sport ou la progression, et je t’aide en direct.";
 
+type CoachQuota = {
+  limit: number;
+  used: number;
+  remaining: number;
+  windowHours: number;
+};
+
 const FloatingCoachButton = () => {
-  const location = useLocation();
   const { isMembreActif, user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isCoachEligible, setIsCoachEligible] = useState(false);
+  const [abonnementType, setAbonnementType] = useState<string | null>(null);
+  const [coachQuota, setCoachQuota] = useState<CoachQuota | null>(null);
+  const [isQuotaLoading, setIsQuotaLoading] = useState(false);
   const [chats, setChats] = useState<CoachChatConversation[]>([]);
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [hydratedForUserId, setHydratedForUserId] = useState<string | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesScrollRef = useRef<HTMLDivElement>(null);
   const shouldScrollToBottomRef = useRef(false);
 
-  const isAlreadyOnCoachIa =
-    location.pathname === "/espace-membre/coach-ia" ||
-    (location.pathname.startsWith("/espace-membre") && location.pathname.endsWith("coach-ia"));
+  const isTrimestriel = useMemo(
+    () => String(abonnementType || "").toLowerCase() === "trimestriel",
+    [abonnementType]
+  );
+
+  const fetchEligibility = useCallback(async () => {
+    if (!isMembreActif || !user?.id) {
+      setIsCoachEligible(false);
+      setAbonnementType(null);
+      setCoachQuota(null);
+      return;
+    }
+
+    setIsQuotaLoading(true);
+    try {
+      const res = await api.get<{
+        success: boolean;
+        eligible?: boolean;
+        typeAbonnement?: string | null;
+        quota?: CoachQuota | null;
+      }>("/api/coach-ia/eligibilite");
+      setIsCoachEligible(Boolean(res.success && res.eligible));
+      setAbonnementType(res.typeAbonnement ?? null);
+      setCoachQuota(res.quota ?? null);
+    } catch {
+      setIsCoachEligible(false);
+      setAbonnementType(null);
+      setCoachQuota(null);
+    } finally {
+      setIsQuotaLoading(false);
+    }
+  }, [isMembreActif, user?.id]);
+
+  useEffect(() => {
+    void fetchEligibility();
+  }, [fetchEligibility]);
 
   const storageUserId = useMemo(() => String(user?.id || "guest"), [user?.id]);
 
@@ -52,6 +95,28 @@ const FloatingCoachButton = () => {
     },
     []
   );
+
+  const buildSingleConversation = useCallback((sourceChats: CoachChatConversation[]) => {
+    const nowIso = new Date().toISOString();
+    const mergedMessages = sourceChats
+      .flatMap((chat) => chat.messages || [])
+      .filter((message) => message && (message.role === "user" || message.role === "assistant") && typeof message.content === "string")
+      .map((message) => ({
+        id: String(message.id || buildCoachChatMessageId()),
+        role: message.role,
+        content: String(message.content),
+        createdAt: String(message.createdAt || nowIso),
+      }))
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    return {
+      id: String(sourceChats[0]?.id || `coach-single-${Date.now()}`),
+      title: "Discussion",
+      createdAt: String(sourceChats[0]?.createdAt || mergedMessages[0]?.createdAt || nowIso),
+      updatedAt: nowIso,
+      messages: mergedMessages,
+    } satisfies CoachChatConversation;
+  }, []);
 
   const persistState = useCallback(
     (nextChats: CoachChatConversation[], nextCurrentChatId: string | null) => {
@@ -69,9 +134,10 @@ const FloatingCoachButton = () => {
       content: WELCOME_MESSAGE,
       createdAt: new Date().toISOString(),
     };
-    const chat = createCoachChatConversation([welcomeMessage], "Nouveau chat");
-    persistState([chat], chat.id);
-  }, [persistState]);
+    const chat = createCoachChatConversation([welcomeMessage], "Discussion");
+    const singleChat = buildSingleConversation([chat]);
+    persistState([singleChat], singleChat.id);
+  }, [buildSingleConversation, persistState]);
 
   const hydrateFromBackend = useCallback(async () => {
     setIsSeeding(true);
@@ -88,8 +154,10 @@ const FloatingCoachButton = () => {
             content: message.content,
             createdAt: message.createdAt || new Date().toISOString(),
           }));
-        const chat = createCoachChatConversation(chatMessages, getDefaultCoachChatTitle(chatMessages));
-        persistState([chat], chat.id);
+        const chat = createCoachChatConversation(chatMessages, "Discussion");
+        const singleChat = buildSingleConversation([chat]);
+        persistState([singleChat], singleChat.id);
+        setHydratedForUserId(storageUserId);
         setIsHydrated(true);
         return;
       }
@@ -100,27 +168,37 @@ const FloatingCoachButton = () => {
     }
 
     ensureWelcomeSession();
+    setHydratedForUserId(storageUserId);
     setIsHydrated(true);
-  }, [ensureWelcomeSession, persistState]);
+  }, [buildSingleConversation, ensureWelcomeSession, persistState, storageUserId]);
 
   useEffect(() => {
-    if (!isMembreActif || isAlreadyOnCoachIa) return;
+    setChats([]);
+    setCurrentChatId(null);
+    setDraft("");
+    setIsHydrated(false);
+    setHydratedForUserId(null);
+  }, [storageUserId]);
+
+  useEffect(() => {
+    if (!isMembreActif || !isCoachEligible) return;
 
     const stored = loadCoachChatState(storageUserId);
     if (stored.chats.length > 0) {
-      setChats(stored.chats);
-      setCurrentChatId(stored.currentChatId || stored.chats[0].id);
+      const singleChat = buildSingleConversation(stored.chats);
+      persistState([singleChat], singleChat.id);
+      setHydratedForUserId(storageUserId);
       setIsHydrated(true);
       return;
     }
 
     void hydrateFromBackend();
-  }, [hydrateFromBackend, isAlreadyOnCoachIa, isMembreActif, storageUserId]);
+  }, [buildSingleConversation, hydrateFromBackend, isMembreActif, isCoachEligible, persistState, storageUserId]);
 
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || hydratedForUserId !== storageUserId) return;
     saveCoachChatState(storageUserId, { chats, currentChatId });
-  }, [chats, currentChatId, isHydrated, storageUserId]);
+  }, [chats, currentChatId, hydratedForUserId, isHydrated, storageUserId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -135,14 +213,24 @@ const FloatingCoachButton = () => {
     shouldScrollToBottomRef.current = false;
   }, [activeMessages.length, isOpen, currentChatId]);
 
-  const openWidget = () => {
+  const openWidget = useCallback(() => {
     setIsVisible(true);
     requestAnimationFrame(() => setIsOpen(true));
-  };
+  }, []);
+
+  useEffect(() => {
+    const handleOpenFromPage = () => {
+      openWidget();
+    };
+
+    window.addEventListener("coach-ia:open", handleOpenFromPage);
+    return () => window.removeEventListener("coach-ia:open", handleOpenFromPage);
+  }, [openWidget]);
 
   const closeWidget = () => {
     setIsOpen(false);
     setIsHistoryOpen(false);
+    setIsExpanded(false);
     window.setTimeout(() => setIsVisible(false), 220);
   };
 
@@ -151,11 +239,22 @@ const FloatingCoachButton = () => {
   }, [syncSessions]);
 
   const handleNewChat = () => {
-    const chat = createCoachChatConversation([], "Nouveau chat");
-    const nextChats = [chat, ...chats];
-    setChats(nextChats);
-    setCurrentChatId(chat.id);
-    saveCoachChatState(storageUserId, { chats: nextChats, currentChatId: chat.id });
+    if (activeChat) {
+      const resetChat: CoachChatConversation = {
+        ...activeChat,
+        title: "Discussion",
+        updatedAt: new Date().toISOString(),
+        messages: [],
+      };
+      persistState([resetChat], resetChat.id);
+      setHydratedForUserId(storageUserId);
+      setIsHydrated(true);
+    } else {
+      ensureWelcomeSession();
+      setHydratedForUserId(storageUserId);
+      setIsHydrated(true);
+    }
+
     setIsHistoryOpen(false);
     setIsOpen(true);
     shouldScrollToBottomRef.current = true;
@@ -166,6 +265,29 @@ const FloatingCoachButton = () => {
     saveCoachChatState(storageUserId, { chats, currentChatId: chatId });
     setIsHistoryOpen(false);
     setIsOpen(true);
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
+    const chatToDelete = chats.find((chat) => chat.id === chatId);
+    if (!chatToDelete) return;
+
+    const chatLabel = chatToDelete.title || "ce chat";
+    if (!window.confirm(`Supprimer \"${chatLabel}\" ?`)) {
+      return;
+    }
+
+    try {
+      await api.delete("/api/coach-ia/history");
+    } catch (error) {
+      console.warn("Coach chat clear history failed:", error);
+    }
+
+    ensureWelcomeSession();
+    setHydratedForUserId(storageUserId);
+    setIsHydrated(true);
+    setIsHistoryOpen(false);
+    setIsOpen(true);
+    shouldScrollToBottomRef.current = true;
   };
 
   const handleSend = async () => {
@@ -187,13 +309,13 @@ const FloatingCoachButton = () => {
 
     patchChat(chatId, (chat) => ({
       ...chat,
-      title: chat.messages.filter((message) => message.role === "user").length === 0 ? getDefaultCoachChatTitle(nextMessages) : chat.title,
+      title: "Discussion",
       updatedAt: new Date().toISOString(),
       messages: nextMessages,
     }));
 
     try {
-      const response = await api.post<{ success: boolean; reply?: string; message?: string; quota?: unknown }>("/api/coach-ia/chat", {
+      const response = await api.post<{ success: boolean; reply?: string; message?: string; quota?: CoachQuota | null }>("/api/coach-ia/chat", {
         messages: nextMessages.map((message) => ({ role: message.role, content: message.content })),
       });
 
@@ -209,8 +331,17 @@ const FloatingCoachButton = () => {
         updatedAt: new Date().toISOString(),
         messages: [...chat.messages, assistantMessage],
       }));
+      if (response.quota !== undefined) {
+        setCoachQuota(response.quota ?? null);
+      } else if (isTrimestriel) {
+        void fetchEligibility();
+      }
       shouldScrollToBottomRef.current = true;
     } catch (error) {
+      const requestError = error as { data?: { quota?: CoachQuota | null } };
+      if (requestError?.data?.quota !== undefined) {
+        setCoachQuota(requestError.data.quota ?? null);
+      }
       const assistantMessage: CoachChatMessage = {
         id: buildCoachChatMessageId(),
         role: "assistant",
@@ -243,9 +374,16 @@ const FloatingCoachButton = () => {
   );
 
   const widgetClassName = cn(
-    "pointer-events-auto w-[calc(100vw-1.5rem)] sm:w-[340px] rounded-3xl border border-border/70 bg-card/95 shadow-2xl shadow-black/30 backdrop-blur-xl transition-all duration-300 ease-out overflow-hidden",
+    "pointer-events-auto rounded-3xl border border-border/70 bg-card/95 shadow-2xl shadow-black/30 backdrop-blur-xl transition-all duration-300 ease-out overflow-hidden",
+    isExpanded ? "h-[min(82vh,760px)] w-[calc(100vw-1rem)] sm:w-[760px] lg:w-[860px]" : "w-[calc(100vw-1.5rem)] sm:w-[360px]",
     isOpen ? "opacity-100 translate-y-0 scale-100" : "pointer-events-none opacity-0 translate-y-5 scale-95"
   );
+  const messagesHeightClass = isExpanded ? "h-[min(62vh,620px)]" : "h-[340px] sm:h-[360px]";
+
+  // Ne pas afficher le Coach IA si le membre n'a pas un abonnement Trimestriel ou Annuel.
+  if (!isCoachEligible) {
+    return null;
+  }
 
   return (
     <>
@@ -273,23 +411,38 @@ const FloatingCoachButton = () => {
                   const preview = chat.messages.find((message) => message.role === "user")?.content || chat.messages[0]?.content || "Nouvelle conversation";
                   const isActive = chat.id === currentChatId;
                   return (
-                    <button
+                    <div
                       key={chat.id}
-                      type="button"
-                      onClick={() => handleSelectChat(chat.id)}
                       className={cn(
-                        "w-full rounded-2xl border px-3 py-3 text-left transition-all hover:border-primary/30 hover:bg-muted/60",
+                        "group flex items-start gap-2 rounded-2xl border px-2 py-2 transition-all hover:border-primary/30 hover:bg-muted/60",
                         isActive ? "border-primary/30 bg-primary/10" : "border-border/70 bg-card"
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">{chat.title}</p>
-                          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{preview}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectChat(chat.id)}
+                        className="min-w-0 flex-1 rounded-xl px-2 py-1 text-left"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">{chat.title}</p>
+                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{preview}</p>
+                          </div>
+                          <Clock3 className="h-4 w-4 shrink-0 text-muted-foreground/70" />
                         </div>
-                        <Clock3 className="h-4 w-4 shrink-0 text-muted-foreground/70" />
-                      </div>
-                    </button>
+                      </button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="mt-0.5 h-8 w-8 shrink-0 rounded-xl text-muted-foreground hover:text-destructive"
+                        onClick={() => void handleDeleteChat(chat.id)}
+                        aria-label="Supprimer ce chat"
+                        title="Supprimer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   );
                 })}
 
@@ -319,6 +472,22 @@ const FloatingCoachButton = () => {
               </div>
 
               <div className="flex items-center gap-1">
+                {isTrimestriel && (
+                  <TooltipProvider delayDuration={200}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div className="mr-1 flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
+                          <Clock3 className="h-3.5 w-3.5" />
+                          <span>{isQuotaLoading ? "..." : String(coachQuota?.remaining ?? 10)}</span>
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Prompts restants: {isQuotaLoading ? "..." : `${coachQuota?.remaining ?? 10} / ${coachQuota?.limit ?? 10}`} (24h)
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )}
+
                 <TooltipProvider delayDuration={200}>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -332,7 +501,7 @@ const FloatingCoachButton = () => {
                         <List className="h-4 w-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Chats</TooltipContent>
+                    <TooltipContent>Historique</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
 
@@ -344,12 +513,48 @@ const FloatingCoachButton = () => {
                         variant="ghost"
                         className="h-8 w-8 rounded-xl"
                         onClick={handleNewChat}
-                        aria-label="Nouveau chat"
+                        aria-label="Réinitialiser la discussion"
                       >
                         <MessageSquarePlus className="h-4 w-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Nouveau chat</TooltipContent>
+                    <TooltipContent>Réinitialiser</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+
+                {activeChat && (
+                  <TooltipProvider delayDuration={200}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 rounded-xl text-muted-foreground hover:text-destructive"
+                          onClick={() => void handleDeleteChat(activeChat.id)}
+                          aria-label="Supprimer le chat actif"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Supprimer ce chat</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )}
+
+                <TooltipProvider delayDuration={200}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => setIsExpanded((value) => !value)}
+                        aria-label={isExpanded ? "Réduire la fenêtre" : "Agrandir la fenêtre"}
+                      >
+                        {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{isExpanded ? "Réduire" : "Agrandir"}</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
 
@@ -361,18 +566,18 @@ const FloatingCoachButton = () => {
                         variant="ghost"
                         className="h-8 w-8 rounded-xl"
                         onClick={closeWidget}
-                        aria-label="Minimiser le chat"
+                        aria-label="Fermer le chat"
                       >
-                        <Minimize2 className="h-4 w-4" />
+                        <X className="h-4 w-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Minimiser</TooltipContent>
+                    <TooltipContent>Fermer</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
               </div>
             </div>
 
-            <div ref={messagesScrollRef} className="h-[340px] overflow-y-auto px-3 py-3 sm:h-[360px]">
+            <div ref={messagesScrollRef} className={cn("overflow-y-auto px-3 py-3", messagesHeightClass)}>
               <div className="space-y-3">
                 {activeMessages.map((message) => (
                   <div key={message.id} className={cn("flex items-end gap-2", message.role === "user" ? "justify-end" : "justify-start")}>
@@ -447,16 +652,21 @@ const FloatingCoachButton = () => {
           </div>
         )}
 
-        {!isVisible && !isAlreadyOnCoachIa && (
+        {!isVisible && (
           <TooltipProvider delayDuration={200}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   size="icon"
-                  className="h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-2xl shadow-black/30 transition-transform hover:scale-105"
+                  className="relative h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-2xl shadow-black/30 transition-transform hover:scale-105"
                   onClick={openWidget}
                   aria-label="Ouvrir le Coach IA"
                 >
+                  {isTrimestriel && (
+                    <span className="absolute -right-1 -top-1 rounded-full bg-background px-1.5 py-0.5 text-[10px] font-bold text-primary border border-primary/35">
+                      {isQuotaLoading ? "..." : String(coachQuota?.remaining ?? 10)}
+                    </span>
+                  )}
                   <Bot className="h-7 w-7" />
                 </Button>
               </TooltipTrigger>

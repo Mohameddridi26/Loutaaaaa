@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import CalendarPreview from "@/components/CalendarPreview";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -248,6 +249,9 @@ const CoachPage = () => {
                 <p className="text-muted-foreground mb-6">
                   Consultez toutes vos séances passées et à venir.
                 </p>
+                <div className="mb-6">
+                  <CalendarPreview embedded />
+                </div>
                 {seancesAvecDetails.length === 0 ? (
                   <div className="text-center py-12 text-muted-foreground">
                     <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />

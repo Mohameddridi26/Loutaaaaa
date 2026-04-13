@@ -95,7 +95,7 @@ export const NotificationsProvider = ({ children }: { children: ReactNode }) => 
           label: "Séance(s) planifiée(s) à venir",
           count: displaySeancesAdmin,
           rawCount: seancesProchaines,
-          href: "/admin#planning",
+          href: "/admin",
         });
       }
     }
@@ -126,7 +126,7 @@ export const NotificationsProvider = ({ children }: { children: ReactNode }) => 
           label: "Séance(s) disponible(s)",
           count: displaySeances,
           rawCount: seancesProchaines,
-          href: "/planning",
+          href: "/espace-membre/reservations",
         });
       }
     }

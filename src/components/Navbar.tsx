@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell, QrCode, Bot, type LucideIcon } from "lucide-react";
+import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell, QrCode, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationsContext";
@@ -15,7 +15,6 @@ import {
 const memberTabLinks = [
   { name: "Mon profil", short: "Profil", href: "/espace-membre/profil", icon: User },
   { name: "Mon abonnement", short: "Abonnement", href: "/espace-membre/abonnement", icon: CreditCard },
-  { name: "Coach IA", short: "Coach IA", href: "/espace-membre/coach-ia", icon: Bot },
   { name: "Mes réservations", short: "Réservations", href: "/espace-membre/reservations", icon: Calendar },
   { name: "Mes documents", short: "Documents", href: "/espace-membre/documents", icon: FileText },
   { name: "Signalements", short: "Signaux", href: "/espace-membre/signalements", icon: AlertTriangle },
@@ -39,7 +38,6 @@ const Navbar = () => {
   // Dans l'espace membre : nav = onglets membre uniquement. Dans l'espace coach : nav = onglets coach uniquement.
   const publicLinks = [
     { name: "Services", href: "/services" },
-    { name: "Planning", href: "/planning" },
   ];
   const publicLinksWithAccueilTarifs = [
     { name: "Accueil", href: "/" },
@@ -48,11 +46,10 @@ const Navbar = () => {
     { name: "Tarifs", href: "/tarifs" },
   ];
 
-  const planningLink = user && !isCoach ? { name: "Planning", href: "/planning" } : null;
+  const planningLink = null;
   const adminLinks = isAdmin
     ? [
         { name: "Admin", href: "/admin" },
-        { name: "Dashboard", href: "/dashboard" },
         { name: "Abonnements", href: "/abonnements" },
       ]
     : [];
@@ -61,7 +58,7 @@ const Navbar = () => {
   const coachLinks = isCoach && !isEspaceCoach ? [{ name: "Espace Coach", href: "/espace-coach" }] : [];
 
   const filteredPublicLinks = (isEspaceMembre ? publicLinks : publicLinksWithAccueilTarifs).filter((link) => {
-    if (isAdmin && link.href === "/") return false;
+    if (isAdmin && (link.href === "/" || link.href === "/#a-propos")) return false;
     if (isCoach && link.href === "/tarifs") return false;
     // Pour les membres : ne pas afficher Accueil, À propos, Tarifs
     if (isMembre && (link.href === "/" || link.href === "/#a-propos" || link.href === "/tarifs")) return false;

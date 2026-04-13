@@ -6,6 +6,7 @@ export interface PendingInscriptionWorkflowPayload {
   inscription: {
     nom: string;
     prenom: string;
+    sexe: string;
     email: string;
     password: string;
     telephone: string;

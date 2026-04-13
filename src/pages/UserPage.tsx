@@ -26,6 +26,7 @@ import remarkGfm from "remark-gfm";
 import { QRCodeSVG } from "qrcode.react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import CalendarPreview from "@/components/CalendarPreview";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -75,6 +76,12 @@ const UserPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const currentTab: TabValue = (tabParam && VALID_TABS.includes(tabParam as TabValue)) ? (tabParam as TabValue) : "profil";
+
+  useEffect(() => {
+    if (tabParam === "coach-ia") {
+      navigate("/espace-membre/profil", { replace: true });
+    }
+  }, [tabParam, navigate]);
 
   const { user, updateProfile } = useAuth();
   const { getReservationsMembre, annulerReservationApi, refetch: refetchReservations } = useReservations();
@@ -147,8 +154,9 @@ const UserPage = () => {
   }, [user?.id, user?.role, refetchReservations]);
 
   const abonnementMembre = abonnementMembreApi ?? (user ? getAbonnementMembre(user.id) : undefined);
-  const isCoachIaEligible = abonnementMembre?.type === "Trimestriel" || abonnementMembre?.type === "Annuel";
-  const isCoachIaTrimestriel = abonnementMembre?.type === "Trimestriel";
+  const hasCoachIaPlan = abonnementMembre?.type === "Trimestriel" || abonnementMembre?.type === "Annuel";
+  const isCoachIaEligible = Boolean(hasCoachIaPlan && abonnementMembre?.statut === "actif");
+  const isCoachIaTrimestriel = Boolean(isCoachIaEligible && abonnementMembre?.type === "Trimestriel");
 
   // Coach IA : profil (optionnel pour personnaliser les réponses), chat
   const [coachIaForm, setCoachIaForm] = useState({
@@ -511,10 +519,21 @@ const UserPage = () => {
                 </p>
               </div>
             </div>
-            <Button variant="outline" className="gap-2" onClick={openBadgeModal}>
-              <QrCode className="w-5 h-5" />
-              Mon badge
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => window.dispatchEvent(new Event("coach-ia:open"))}
+                disabled={!isCoachIaEligible}
+              >
+                <Bot className="w-5 h-5" />
+                {isCoachIaEligible ? "Coach IA" : "Coach IA indisponible"}
+              </Button>
+              <Button variant="outline" className="gap-2" onClick={openBadgeModal}>
+                <QrCode className="w-5 h-5" />
+                Mon badge
+              </Button>
+            </div>
           </div>
 
           {/* Contenu de l'onglet (la nav est dans la barre principale en haut) */}
@@ -1014,17 +1033,14 @@ const UserPage = () => {
                 <p className="text-muted-foreground mb-6">
                   Consultez et gérez vos réservations de séances. Vous pouvez annuler une réservation jusqu'à 24h avant la séance.
                 </p>
+                <div className="mb-6">
+                  <CalendarPreview embedded />
+                </div>
                 {reservationsTriees.length === 0 ? (
                   <div className="text-center py-12 text-muted-foreground">
                     <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
                     <p className="font-medium text-lg">Aucune réservation</p>
                     <p className="text-sm mt-2">Vous n'avez pas encore réservé de séance.</p>
-                    <Button className="mt-6" asChild>
-                      <Link to="/planning">
-                        Voir le planning et réserver
-                        <ChevronRight className="w-4 h-4 ml-2" />
-                      </Link>
-                    </Button>
                   </div>
                 ) : (
                   <>
@@ -1071,12 +1087,6 @@ const UserPage = () => {
                         );
                       })}
                     </div>
-                    <Button className="mt-6" asChild>
-                      <Link to="/planning">
-                        Voir le planning complet et réserver
-                        <ChevronRight className="w-4 h-4 ml-2" />
-                      </Link>
-                    </Button>
                   </>
                 )}
               </TabsContent>

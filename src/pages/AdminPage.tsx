@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import CalendarPreview from "@/components/CalendarPreview";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -837,7 +838,7 @@ const AdminPage = () => {
                 </div>
               </div>
             </Link>
-            <Link to="/abonnements" className="block">
+            <Link to="/abonnements?tab=a_renouveler" className="block">
               <div className="glass-card p-6 hover:border-primary/50 transition-colors">
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-xl bg-red-500/20 flex items-center justify-center">
@@ -899,8 +900,8 @@ const AdminPage = () => {
                   Pipeline d'inscription numérique - Validation des dossiers et demandes d'abonnement
                 </h2>
                 <p className="text-muted-foreground mb-6">
-                  Validez les dossiers d'inscription et les demandes de renouvellement/changement d'abonnement. 
-                  Si le certificat médical manque, le statut reste « En attente de pièces ».
+                  Consultez ici les dossiers et les documents. 
+                  Les actions « Accepter / Refuser » des nouveaux membres se font dans la page Demandes d'inscription.
                 </p>
                 <div className="rounded-lg border border-border overflow-hidden">
                   <Table>
@@ -983,24 +984,9 @@ const AdminPage = () => {
                                   Voir documents
                                 </Button>
                                 {(inscription.statut === "en_attente_validation" || inscription.statut === "en_attente_pieces") && (
-                                  <>
-                                    <Button
-                                      size="sm"
-                                      className="bg-green-600 hover:bg-green-700"
-                                      onClick={() => handleValider(inscription)}
-                                    >
-                                      <Check className="w-4 h-4 mr-1" />
-                                      Accepter
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="destructive"
-                                      onClick={() => handleRejeter(inscription)}
-                                    >
-                                      <X className="w-4 h-4 mr-1" />
-                                      Refuser
-                                    </Button>
-                                  </>
+                                  <Button size="sm" asChild>
+                                    <Link to="/demandes-inscription">Gérer dans Demandes</Link>
+                                  </Button>
                                 )}
                               </div>
                             </TableCell>
@@ -1114,13 +1100,17 @@ const AdminPage = () => {
                   <div>
                     <h2 className="font-display text-xl font-bold mb-2">Planification des séances</h2>
                     <p className="text-muted-foreground">
-                      Gérez les séances : activité, coach, salle et horaire. Le système empêche les conflits de planning.
+                      Gérez les séances: activité, coach, salle et horaire. Le système empêche les conflits de planning.
                     </p>
                   </div>
                   <Button onClick={() => ouvrirDialogSeance()} className="flex items-center gap-2">
                     <Plus className="w-4 h-4" />
                     Ajouter une séance
                   </Button>
+                </div>
+
+                <div className="mb-8">
+                  <CalendarPreview embedded />
                 </div>
 
                 <div className="rounded-lg border border-border overflow-hidden">
@@ -1144,7 +1134,7 @@ const AdminPage = () => {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        seances
+                        [...seances]
                           .sort((a, b) => {
                             const dateCompare = a.date.localeCompare(b.date);
                             if (dateCompare !== 0) return dateCompare;
@@ -1152,9 +1142,7 @@ const AdminPage = () => {
                           })
                           .map((seance) => (
                             <TableRow key={seance.id} className="border-border">
-                              <TableCell className="font-medium">
-                                {formatDate(seance.date)}
-                              </TableCell>
+                              <TableCell className="font-medium">{formatDate(seance.date)}</TableCell>
                               <TableCell>
                                 <div className="flex items-center gap-1 text-sm">
                                   <Clock className="w-3 h-3 text-muted-foreground" />
@@ -1162,7 +1150,7 @@ const AdminPage = () => {
                                 </div>
                               </TableCell>
                               <TableCell>
-                                <Badge variant="secondary">{coursData[seance.activite].nom}</Badge>
+                                <Badge variant="secondary">{coursData[seance.activite]?.nom ?? seance.activite}</Badge>
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center gap-1 text-sm">
@@ -1181,11 +1169,7 @@ const AdminPage = () => {
                               </TableCell>
                               <TableCell className="text-right">
                                 <div className="flex justify-end gap-2">
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => ouvrirDialogSeance(seance)}
-                                  >
+                                  <Button size="sm" variant="ghost" onClick={() => ouvrirDialogSeance(seance)}>
                                     <Edit className="w-4 h-4" />
                                   </Button>
                                   <Button
@@ -1205,18 +1189,12 @@ const AdminPage = () => {
                   </Table>
                 </div>
 
-                <div className="flex justify-end mt-4">
-                  <Button variant="outline" asChild>
-                    <Link to="/planning">Voir le planning public</Link>
-                  </Button>
-                </div>
-
-                {/* Section Confirmation des présences */}
                 <div className="mt-8 pt-8 border-t border-border">
                   <h3 className="font-display text-lg font-bold mb-4">Confirmation des présences</h3>
                   <p className="text-muted-foreground text-sm mb-6">
-                    Confirmez les séances passées pour valider les présences. Une fois confirmée, la séance apparaîtra comme complétée dans l'espace coach.
+                    Confirmez les séances passées pour valider les présences. Une fois confirmée, la séance apparaîtra comme complétée.
                   </p>
+
                   {seances.filter((s) => {
                     const dateSeance = new Date(s.date + "T" + s.heureDebut);
                     return dateSeance < new Date() && !s.completee;
@@ -1253,9 +1231,7 @@ const AdminPage = () => {
                             })
                             .map((seance) => (
                               <TableRow key={seance.id} className="border-border">
-                                <TableCell className="font-medium">
-                                  {formatDate(seance.date)}
-                                </TableCell>
+                                <TableCell className="font-medium">{formatDate(seance.date)}</TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-1 text-sm">
                                     <Clock className="w-3 h-3 text-muted-foreground" />
@@ -1263,7 +1239,7 @@ const AdminPage = () => {
                                   </div>
                                 </TableCell>
                                 <TableCell>
-                                  <Badge variant="secondary">{coursData[seance.activite].nom}</Badge>
+                                  <Badge variant="secondary">{coursData[seance.activite]?.nom ?? seance.activite}</Badge>
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-1 text-sm">
@@ -1290,7 +1266,7 @@ const AdminPage = () => {
                                         await refetchSeances();
                                         toast({
                                           title: "Présence confirmée",
-                                          description: `La séance du ${formatDate(seance.date)} a été confirmée. Elle apparaîtra comme complétée dans l'espace coach.`,
+                                          description: `La séance du ${formatDate(seance.date)} a été confirmée.`,
                                         });
                                       } catch (err: unknown) {
                                         const e = err as { message?: string };
@@ -1314,12 +1290,12 @@ const AdminPage = () => {
                   )}
                 </div>
 
-                {/* Section Réservations */}
                 <div className="mt-8 pt-8 border-t border-border">
                   <h3 className="font-display text-lg font-bold mb-4">Réservations des membres</h3>
                   <p className="text-muted-foreground text-sm mb-6">
                     Consultez toutes les réservations effectuées par les membres pour les séances.
                   </p>
+
                   {reservations.length === 0 ? (
                     <div className="text-center py-8 text-muted-foreground">
                       <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
@@ -1341,23 +1317,19 @@ const AdminPage = () => {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {reservations
+                          {[...reservations]
                             .sort((a, b) => {
                               const dateCompare = a.dateSeance.localeCompare(b.dateSeance);
                               if (dateCompare !== 0) return dateCompare;
                               return a.heureDebut.localeCompare(b.heureDebut);
                             })
                             .map((reservation) => {
-                              const seance = seances.find((s) => s.id === reservation.seanceId);
+                              const activiteLabel = coursData[reservation.activite as SportId]?.nom ?? reservation.activite;
                               return (
                                 <TableRow key={reservation.id} className="border-border">
-                                  <TableCell className="font-medium">
-                                    Membre #{reservation.membreId}
-                                  </TableCell>
+                                  <TableCell className="font-medium">{reservation.membreNom || `Membre #${reservation.membreId}`}</TableCell>
                                   <TableCell>
-                                    <Badge variant="secondary">
-                                      {coursData[reservation.activite]?.nom || reservation.activite}
-                                    </Badge>
+                                    <Badge variant="secondary">{activiteLabel}</Badge>
                                   </TableCell>
                                   <TableCell>{formatDate(reservation.dateSeance)}</TableCell>
                                   <TableCell>
@@ -1378,9 +1350,7 @@ const AdminPage = () => {
                                       {reservation.salle}
                                     </div>
                                   </TableCell>
-                                  <TableCell className="text-sm text-muted-foreground">
-                                    {formatDate(reservation.dateReservation)}
-                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">{formatDate(reservation.dateReservation)}</TableCell>
                                 </TableRow>
                               );
                             })}

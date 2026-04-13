@@ -7,14 +7,14 @@ import { MapPin, Phone, Mail, Clock } from "lucide-react";
 
 const FITZONE_COORDO = {
   nom: "Fit Zone",
-  adresse: "123 Avenue du Sport, 75015 Paris",
-  ville: "Paris, France",
-  telephone: "+33 1 23 45 67 89",
-  email: "contact@fitzone.com",
+  adresse: "3 Rue Salah Ayach",
+  ville: "Le Kef, Tunisie",
+  telephone: "+216 96094360",
+  email: "dridiii.mohamedd@gmail.com",
   horaires: "Lun–Ven 6h–22h, Sam–Dim 8h–20h",
   googleMapsEmbedUrl:
-    "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2624.991625698773!2d2.3522!3d48.8566!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x47e66e1f06e2b70f%3A0x40b82c3688c9460!2sParis%2C%20France!5e0!3m2!1sfr!2sfr!4v1635789012345!5m2!1sfr!2sfr",
-  googleMapsLink: "https://www.google.com/maps/search/?api=1&query=123+Avenue+du+Sport+75015+Paris+France",
+    "https://www.google.com/maps?q=3+Rue+Salah+Ayach,+Le+Kef,+Tunisie&output=embed",
+  googleMapsLink: "https://www.google.com/maps/search/?api=1&query=3+Rue+Salah+Ayach,+Le+Kef,+Tunisie",
 };
 
 const Index = () => {

@@ -58,7 +58,7 @@ const getPublicStats = async (req, res) => {
     const [[activeMembersRow]] = await pool.execute(
       `SELECT COUNT(DISTINCT user_id) AS total
        FROM abonnements
-       WHERE statut = 'actif'`
+       WHERE statut = 'actif' AND date_fin >= CURDATE()`
     );
 
     const [[coachesRow]] = await pool.execute(

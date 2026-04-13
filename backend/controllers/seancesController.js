@@ -1,6 +1,7 @@
 const pool = require('../config/database');
 const { generateId, formatDate, formatTime, isPastDate, timeOverlaps } = require('../utils/helpers');
 const { cleanupPastSeances } = require('../services/seanceCleanupService');
+const { sendCoachSeanceAssigned } = require('../utils/email');
 
 // Obtenir toutes les séances
 const getAllSeances = async (req, res) => {
@@ -57,6 +58,9 @@ const getAllSeances = async (req, res) => {
 const createSeance = async (req, res) => {
   try {
     const { activite, coach_id, salle, date, heure_debut, heure_fin, capacite_max } = req.body;
+    const normalizedDate = formatDate(date);
+    const normalizedHeureDebut = formatTime(heure_debut);
+    const normalizedHeureFin = formatTime(heure_fin);
 
     // Vérifier que la date n'est pas dans le passé
     if (isPastDate(date)) {
@@ -87,8 +91,35 @@ const createSeance = async (req, res) => {
       `INSERT INTO seances (
         id, activite, coach_id, salle, date, heure_debut, heure_fin, capacite_max
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, activite, coach_id, salle, formatDate(date), formatTime(heure_debut), formatTime(heure_fin), capacite_max || 20]
+      [id, activite, coach_id, salle, normalizedDate, normalizedHeureDebut, normalizedHeureFin, capacite_max || 20]
     );
+
+    // Notification coach (best effort): la création de séance ne doit pas échouer si l'email échoue.
+    try {
+      const [coachRows] = await pool.execute(
+        `SELECT u.email, u.prenom
+         FROM coaches c
+         JOIN users u ON c.user_id = u.id
+         WHERE c.id = ?
+         LIMIT 1`,
+        [coach_id]
+      );
+
+      const coach = coachRows[0];
+      if (coach && coach.email) {
+        await sendCoachSeanceAssigned(
+          coach.email,
+          coach.prenom || null,
+          activite || null,
+          normalizedDate,
+          normalizedHeureDebut,
+          normalizedHeureFin,
+          salle || null
+        );
+      }
+    } catch (emailError) {
+      console.error('Erreur notification email coach (createSeance):', emailError.message);
+    }
 
     res.status(201).json({
       success: true,

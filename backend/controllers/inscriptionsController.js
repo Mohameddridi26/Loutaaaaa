@@ -18,6 +18,13 @@ function normalizeTelephone(telephone) {
   return String(telephone || '').replace(/\D/g, '');
 }
 
+function normalizeSexe(sexe) {
+  const value = String(sexe || '').trim().toLowerCase();
+  if (!value) return null;
+  if (value === 'homme' || value === 'femme') return value;
+  return null;
+}
+
 function buildDuplicateMessage(field) {
   if (field === 'email') return 'Cet email est déjà utilisé';
   if (field === 'telephone') return 'Ce numéro de téléphone est déjà utilisé';
@@ -248,12 +255,13 @@ const createInscriptionAfterPayment = async (req, res) => {
     const password = String(inscription.password || '');
     const telephone = normalizeTelephone(inscription.telephone);
     const cin = normalizeCin(inscription.cin);
+    const sexe = normalizeSexe(inscription.sexe);
     const dateOfBirth = String(inscription.dateOfBirth || '').trim();
     const typeAbonnementDemande = inscription.typeAbonnementDemande
       ? String(inscription.typeAbonnementDemande)
       : null;
 
-    if (!nom || !prenom || !email || !password || !telephone || !cin || !dateOfBirth) {
+    if (!nom || !prenom || !email || !password || !telephone || !cin || !dateOfBirth || !sexe) {
       return res.status(400).json({
         success: false,
         message: 'Champs inscription manquants.',
@@ -404,6 +412,14 @@ const createInscriptionAfterPayment = async (req, res) => {
           });
         }
         userId = existingUser.id;
+        await connection.execute(
+          `UPDATE users
+           SET sexe = COALESCE(sexe, ?),
+               date_of_birth = COALESCE(date_of_birth, ?),
+               profile_photo_path = COALESCE(profile_photo_path, ?)
+           WHERE id = ?`,
+          [sexe, dateOfBirth, profilePhotoPath, userId]
+        );
       } else {
         const [duplicateUsers] = await connection.execute(
           `SELECT id, email, telephone, cin
@@ -430,9 +446,9 @@ const createInscriptionAfterPayment = async (req, res) => {
         userId = generateId('user');
         await connection.execute(
           `INSERT INTO users (
-            id, nom, prenom, email, password, role, telephone, cin, statut_membre, date_of_birth, profile_photo_path
-          ) VALUES (?, ?, ?, ?, ?, 'membre', ?, ?, 'EN_ATTENTE', ?, ?)`,
-          [userId, nom, prenom, email, hashedPassword, telephone, cin, dateOfBirth, profilePhotoPath]
+            id, nom, prenom, sexe, email, password, role, telephone, cin, statut_membre, date_of_birth, profile_photo_path
+          ) VALUES (?, ?, ?, ?, ?, ?, 'membre', ?, ?, 'EN_ATTENTE', ?, ?)`,
+          [userId, nom, prenom, sexe, email, hashedPassword, telephone, cin, dateOfBirth, profilePhotoPath]
         );
       }
     }
@@ -666,7 +682,7 @@ const validateInscription = async (req, res) => {
       const prix = tarifs[0] ? Number(tarifs[0].price) : 160;
 
       const [abonnementsExistants] = await pool.execute(
-        "SELECT id, date_fin FROM abonnements WHERE user_id = ? AND statut = 'actif' ORDER BY date_fin DESC LIMIT 1",
+        "SELECT id, date_fin FROM abonnements WHERE user_id = ? AND statut = 'actif' AND date_fin >= CURDATE() ORDER BY date_fin DESC LIMIT 1",
         [inscription.user_id]
       );
 

@@ -37,7 +37,11 @@ const weekDays = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 type ViewMode = "semaine" | "mois";
 
-const CalendarPreview = () => {
+interface CalendarPreviewProps {
+  embedded?: boolean;
+}
+
+const CalendarPreview = ({ embedded = false }: CalendarPreviewProps) => {
   const { seances, refetch: refetchSeances, loading, error } = useSeances();
   const { reservations, reserverSeance, annulerReservationApi, membreEstInscrit, getReservationsSeance } = useReservations();
   const { user, isMembre, isAdmin } = useAuth();
@@ -205,22 +209,25 @@ const CalendarPreview = () => {
   };
 
   return (
-    <section id="planning" className="section-padding">
-      <div className="container mx-auto">
-        <div className="text-center mb-12 space-y-4">
-          <p className="text-primary uppercase tracking-widest text-sm font-semibold">
-            Planning
-          </p>
-          <h2 className="font-display text-4xl md:text-5xl font-bold">
-            Calendrier des <span className="text-gradient-gold">Cours</span>
-          </h2>
-          <p className="text-muted-foreground max-w-2xl mx-auto">
-            Consultez et réservez vos séances en temps réel. Le planning est synchronisé
-            entre l'administration, les coachs et les membres.
-          </p>
-        </div>
+    <>
+    <section id={embedded ? undefined : "planning"} className={embedded ? undefined : "section-padding"}>
+      <div className={embedded ? undefined : "container mx-auto"}>
+        {!embedded && (
+          <div className="text-center mb-12 space-y-4">
+            <p className="text-primary uppercase tracking-widest text-sm font-semibold">
+              Planning
+            </p>
+            <h2 className="font-display text-4xl md:text-5xl font-bold">
+              Calendrier des <span className="text-gradient-gold">Cours</span>
+            </h2>
+            <p className="text-muted-foreground max-w-2xl mx-auto">
+              Consultez et réservez vos séances en temps réel. Le planning est synchronisé
+              entre l'administration, les coachs et les membres.
+            </p>
+          </div>
+        )}
 
-        <div className="glass-card p-6 md:p-8 max-w-5xl mx-auto">
+        <div className={embedded ? "rounded-xl border border-border bg-secondary/20 p-4 md:p-6" : "glass-card p-6 md:p-8 max-w-5xl mx-auto"}>
           {error && (
             <div className="mb-6 p-4 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center gap-2">
               <AlertCircle className="w-5 h-5 shrink-0" />
@@ -484,6 +491,7 @@ const CalendarPreview = () => {
           )}
         </div>
       </div>
+    </section>
 
       {/* Dialog de confirmation de réservation */}
       <Dialog open={confirmationDialogOpen} onOpenChange={setConfirmationDialogOpen}>
@@ -535,7 +543,7 @@ const CalendarPreview = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   );
 };
 

@@ -52,6 +52,15 @@ async function runMigrations() {
       await pool.execute('CREATE INDEX idx_date_of_birth ON users(date_of_birth)');
       console.log('Migration 004: index idx_date_of_birth créé');
     }
+
+    const [sexeCols] = await pool.execute(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'sexe'`
+    );
+    if (sexeCols.length === 0) {
+      await pool.execute("ALTER TABLE users ADD COLUMN sexe ENUM('homme','femme') NULL AFTER prenom");
+      console.log('Migration 005: sexe ajouté à users');
+    }
   } catch (e) {
     console.error('Migration users profil/date_naissance:', e.message);
   }

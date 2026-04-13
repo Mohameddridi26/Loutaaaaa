@@ -17,14 +17,12 @@ import { NotificationsProvider } from "@/contexts/NotificationsContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Index from "./pages/Index";
 import ServicesPage from "./pages/ServicesPage";
-import PlanningPage from "./pages/PlanningPage";
 import TarifsPage from "./pages/TarifsPage";
 import InscriptionPage from "./pages/InscriptionPage";
 import AbonnementsPage from "./pages/AbonnementsPage";
 import AdminPage from "./pages/AdminPage";
 import UserPage from "./pages/UserPage";
 import CoachPage from "./pages/CoachPage";
-import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import CoursDescriptionPage from "./pages/CoursDescriptionPage";
@@ -64,14 +62,6 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/services" element={<ServicesPage />} />
-            <Route
-              path="/planning"
-              element={
-                <ProtectedRoute requireAuth>
-                  <PlanningPage />
-                </ProtectedRoute>
-              }
-            />
             <Route path="/tarifs" element={<TarifsPage />} />
             <Route
               path="/inscription"
@@ -154,14 +144,6 @@ const App = () => (
             <Route path="/waiting-approval" element={<WaitingApprovalPage />} />
             <Route path="/politique-confidentialite" element={<PrivacyPolicyPage />} />
             <Route path="/conditions-utilisation" element={<TermsOfUsePage />} />
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute requiredRole="admin">
-                  <DashboardPage />
-                </ProtectedRoute>
-              }
-            />
             <Route
               path="/scan-badge"
               element={

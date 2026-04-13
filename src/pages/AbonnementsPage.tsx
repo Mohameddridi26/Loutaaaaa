@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Search,
   MoreHorizontal,
@@ -76,7 +76,16 @@ const AbonnementsPage = () => {
   const { toast } = useToast();
   const { abonnements, renouvelerAbonnement, modifierAbonnement, supprimerAbonnement, mettreEnGel, terminerGel } = useAbonnements();
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState<string>("tous");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab =
+    tabParam === "actifs" ||
+    tabParam === "a_renouveler" ||
+    tabParam === "suspendus" ||
+    tabParam === "expires" ||
+    tabParam === "tous"
+      ? tabParam
+      : "tous";
   const [selectedAbonnement, setSelectedAbonnement] = useState<Abonnement | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [gelDialogOpen, setGelDialogOpen] = useState(false);
@@ -285,7 +294,18 @@ const AbonnementsPage = () => {
                   className="pl-9"
                 />
               </div>
-              <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <Tabs
+                value={activeTab}
+                onValueChange={(tab) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (tab === "tous") {
+                    next.delete("tab");
+                  } else {
+                    next.set("tab", tab);
+                  }
+                  setSearchParams(next, { replace: true });
+                }}
+              >
                 <TabsList className="bg-secondary">
                   <TabsTrigger value="tous">Tous</TabsTrigger>
                   <TabsTrigger value="actifs">Actifs</TabsTrigger>
@@ -353,7 +373,7 @@ const AbonnementsPage = () => {
                                   <Eye className="w-4 h-4 mr-2" />
                                   Voir détails
                                 </DropdownMenuItem>
-                                {abonnement.statut !== "expire" && (
+                                {(abonnement.statut === "actif" || abonnement.statut === "suspendu") && (
                                   <>
                                     <DropdownMenuItem onClick={() => handleRenouveler(abonnement)}>
                                       <RefreshCw className="w-4 h-4 mr-2" />
@@ -439,7 +459,7 @@ const AbonnementsPage = () => {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2 pt-4">
-                    {selectedAbonnement.statut !== "expire" && (
+                    {(selectedAbonnement.statut === "actif" || selectedAbonnement.statut === "suspendu") && (
                       <>
                         <Button
                           size="sm"

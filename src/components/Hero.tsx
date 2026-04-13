@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Facebook, Instagram, Youtube, Calendar, Sparkles } from "lucide-react";
+import { ArrowRight, Instagram, Youtube, Calendar, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -93,14 +93,7 @@ const Hero = () => {
                     <ArrowRight className="w-5 h-5" />
                   </Link>
                 </Button>
-              ) : isAuthenticated ? (
-                <Button className="btn-primary-glow flex items-center gap-2 text-lg" asChild>
-                  <Link to="/planning">
-                    <Calendar className="w-5 h-5" />
-                    Voir le Planning
-                    <ArrowRight className="w-5 h-5" />
-                  </Link>
-                </Button>
+
               ) : (
                 <>
                   <Button className="btn-primary-glow flex items-center gap-2 text-lg" asChild>
@@ -121,20 +114,22 @@ const Hero = () => {
               {/* Social Icons */}
               <div className="flex items-center gap-3 ml-4">
                 <a
-                  href="#"
-                  className="w-11 h-11 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/60 hover:bg-primary/5 transition-all duration-300"
-                >
-                  <Facebook className="w-5 h-5" />
-                </a>
-                <a
-                  href="#"
-                  className="w-11 h-11 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/60 hover:bg-primary/5 transition-all duration-300"
+                  href="https://www.instagram.com/fitzonetn/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-11 h-11 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/60 hover:bg-primary/5 transition-all duration-300 hover:scale-110"
+                  title="Suivez-nous sur Instagram"
+                  aria-label="Instagram"
                 >
                   <Instagram className="w-5 h-5" />
                 </a>
                 <a
-                  href="#"
-                  className="w-11 h-11 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/60 hover:bg-primary/5 transition-all duration-300"
+                  href="https://www.youtube.com/@FITZONE-g8m"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-11 h-11 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/60 hover:bg-primary/5 transition-all duration-300 hover:scale-110"
+                  title="Suivez-nous sur YouTube"
+                  aria-label="YouTube"
                 >
                   <Youtube className="w-5 h-5" />
                 </a>

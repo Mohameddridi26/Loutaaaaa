@@ -10,6 +10,95 @@ function isEligibleForCoachIa(type) {
   return t === 'trimestriel' || t === 'annuel';
 }
 
+// ============================================================================
+// BASE DE DONNÉES ENRICHIE: COMPLÉMENTS, SPORTS, MUSCULATION, NUTRITION
+// ============================================================================
+
+const COACH_KNOWLEDGE_BASE = {
+  creatine: {
+    nom: 'Créatine monohydrate',
+    description: 'Augmente l\'énergie ATP cellulaire, très étudiée et sûre',
+    dosage: '5g par jour (pas de phase charge nécessaire)',
+    timing: 'Avec repas contenant glucides + protéines',
+    benefices: ['Force +20-30%', 'Hypertrophie', 'Puissance explosive', 'Récupération'],
+    accumulation: '3-4 semaines avant effets full',
+    securite: 'Très safe, 30+ ans d\'études',
+  },
+  proteines: {
+    nom: 'Protéines en poudre',
+    types: ['Whey (rapide)', 'Caséine (lente)', 'Végétale', 'Oeuf'],
+    dosage: '1-2 scoops (20-40g) par prise',
+    timing: 'Post-séance, collations, petit-déj',
+  },
+  bcaa: {
+    nom: 'BCAA',
+    dosage: '5-10g avant/après',
+    benefices: ['Anti-catabolisme', 'Énergie', 'Récupération'],
+  },
+  vitamines: {
+    d3: '2000-4000 UI (calcium, immunité)',
+    zinc: '15-30mg (testostérone, récupération)',
+    magnesium: '300-400mg (sommeil, détente)',
+    oméga3: '1-3g/jour (inflammations)',
+  },
+  pré_entrainement: {
+    caféine: '3-6mg/kg 30-60 min avant',
+    citrulline_malate: '6-8g (pompes + récup)',
+    beta_alanine: '3-5g/jour (effet en 3-4 sem)',
+    taurine: '3-5g (énergie, focus)',
+  },
+};
+
+function getEnrichedCoachPrompt() {
+  return `Tu es un COACH SPORTIF EXPERT en musculation, cardio, nutrition, compléments.
+
+DONNÉES CLÉS MUSCULATION & FORCE:
+- Créatine 5g/jour monohydrate: force +20-30%, hypertrophie, sûre, accumule 3-4 sem
+- Protéines: Whey post-effort 20-40g, caséine avant coucher, 1.6-2.2g totale/kg poids
+- BCAA 5-10g avant/après anti-catabolisme
+- Glutamine 5-10g post-effort, avant coucher (récupération immune)
+- Vitamines clés: D3 2000-4000UI, Zinc 15-30mg (testostérone), Magnesium 300-400mg (sommeil)
+- Oméga-3 1-3g/jour anti-inflammatoire
+- PRÉ-EFFORT: Caféine 3-6mg/kg, Citrulline 6-8g (pompes+flux sanguin), Bêta-alanine 3-5g/jour
+
+GROUPES MUSCULAIRES & EXOS:
+- Poitrine: Dev couché, Dev haltères, Pompes, Écartés, Peck deck
+- Dos: Tractions, Tirage horizontal, Rowing, Deadlifts, Good mornings
+- Épaules: Dev militaire, Élévations latérales, Face pulls, Shrugs
+- Bras: Curls haltères/barre, Dips, Triceps extension, Kickbacks
+- Jambes: Squat, Leg press, Hack squat, Deadlifts, Leg curl, Calf raises
+- Abdos: Crunches, Ab wheel, Leg raises, Cable crunch, Planches
+
+PLANS ENTRAÎNEMENT:
+- Débutant: Full Body 3x/semaine (2-3 mois, apprendre technique)
+- Intermédiaire: Upper/Lower split 4x/semaine (6-12 mois)
+- Avancé: Push/Pull/Legs 5-6x/semaine ou PPL
+
+TECHNIQUES PROGRESSSION:
+- Drop sets, Supersets, Rest-pauses, Pyramid, Tempo training (3-2-1), Echauffement OBLIGATOIRE
+- Augmente poids ou reps chaque semaine (progressivité)
+- Charge temps sous tension: 40-70 secondes par série optimale
+- Décharge chaque 4-6 semaines: réduis intensité 40-50%
+
+CARDIO & AUTRES SPORTS:
+- HIIT 20-30 min intensité max/repos alternés (VO2max)
+- LISS 45-60 min endurance facile (construction aero)
+- Tempo 20-45 min intensité modérée-haute (seuil)
+- CrossFit: fonctionnel musculation+cardio, squats, deadlifts, cleans, burpees
+- Natation sans impact, yoga/pilates récupération + core
+
+NUTRITION COMPLÈTE:
+- Protéines: 1.6-2.2g par kg poids (priority absolue)
+- Glucides: 2-4g/kg selon intensité activité
+- Lipides: 0.5-1.5g/kg (20-35% calories)
+- Hydratation: 2-3L eau base + 500-1000ml par heure effort intense
+- Repas comptage: 5-8 repas/jour avec timing pré/post entraînement
+- Calories surplus musculation: +300-500kcal/jour (lente croissance)
+- Aliments: Poulet, œuf, poisson, viande rouge, riz, pâtes, patates, avocado, noix, huile olive
+- POST-SÉANCE: Protéines + Glucides rapides dans 30-60 min (fenêtre anabolique)
+
+ATTITUDE: Tu réponds EN FRANÇAIS, CONVERSATIONNEL, ENCOURAGEANT. Tu t'adaptes AU PROFIL: âge, poids, sexe, objectifs, problèmes santé. Tu peux donner PROGRAMMES DÉTAILLÉS, RECETTES, PLANS COMPLETS. Tu REFUSES POLIMENT tout hors sport/entrainement/nutrition. Tu corriges ERREURS clients si neuf`;
+}
 function normalizeLooseText(text) {
   return String(text || '')
     .normalize('NFD')
@@ -41,6 +130,11 @@ function isSportTrainingTopic(text) {
     /\bnutrition\b|\bnutri\w*\b/,
     /\baliment\w*\b|\bregime\w*\b|\bmeal\w*\b/,
     /\bproteine\w*\b|\bcalorie\w*\b|\bmacro\w*\b/,
+    /\bcreatine\b|\bcreatin\w*\b/,
+    /\bcomplement\w*\b|\bsupplement\w*\b/,
+    /\bwhey\b|\bcaseine\b|\bbcaa\b|\bglutamine\b/,
+    /\bvitamine\w*\b|\bom(e|)ga\s*3\b|\bomega\s*3\b/,
+    /\bpre\s*workout\b|\bcafeine\b|\bcitrulline\b|\bbeta\s*alanine\b|\btaurine\b/,
     /\bechauff\w*\b/,
     /\brecuper\w*\b/,
     /\bforce\b|\bendurance\b|\bperformance\b/,
@@ -95,10 +189,54 @@ function isRefusalReply(text) {
 }
 
 function buildLocalTrainingFallback(userMessage, profil) {
+  const message = normalizeLooseText(userMessage);
   const objectif = String(profil?.objectifs || '').trim();
   const objectifLine = objectif
     ? `Objectif pris en compte: ${objectif}. `
     : '';
+
+  const wantsCreatine = /\bcreatine\b|\bcreatin\w*\b/.test(message);
+  const wantsSupplements = /\bcomplement\w*\b|\bsupplement\w*\b|\bvitamine\w*\b|\bwhey\b|\bcaseine\b|\bbcaa\b|\bglutamine\b|\bomega\s*3\b|\bom(e|)ga\s*3\b|\bpre\s*workout\b|\bcafeine\b|\bcitrulline\b|\bbeta\s*alanine\b|\btaurine\b/.test(message);
+
+  if (wantsCreatine) {
+    return `${objectifLine}Je suis en mode secours pour l'instant, mais je peux te répondre précisément sur la créatine.
+
+Créatine monohydrate (référence):
+- Dosage: 5 g par jour, tous les jours.
+- Timing: n'importe quand; idéalement avec un repas (glucides + protéines).
+- Effets: force, puissance, volume musculaire et récupération.
+- Délai: effets visibles en 2 à 4 semaines.
+- Hydratation: vise 2 à 3 L d'eau/jour.
+- Sécurité: bien étudiée chez l'adulte sain, sans phase de charge obligatoire.
+
+Mini protocole pratique:
+1. 5 g/jour pendant 8 à 12 semaines.
+2. Continue les jours de repos.
+3. Associe avec protéines totales 1.6 à 2.2 g/kg/jour.
+
+Si tu veux, je te fais un plan exact selon ton poids et ton objectif (prise de masse, force ou sèche).`;
+  }
+
+  if (wantsSupplements) {
+    return `${objectifLine}Je suis en mode secours pour l'instant, mais je peux te guider sur les compléments sportifs.
+
+Base utile (musculation):
+- Créatine monohydrate: 5 g/jour.
+- Whey: 20 à 40 g post-entraînement si besoin.
+- Oméga-3: 1 à 3 g/jour.
+- Vitamine D3: 2000 à 4000 UI/jour selon contexte.
+- Magnésium: 300 à 400 mg/jour.
+- Zinc: 15 à 30 mg/jour.
+- Pré-workout: caféine 3 à 6 mg/kg + citrulline 6 à 8 g.
+
+Ordre de priorité:
+1. Alimentation + entraînement + sommeil.
+2. Créatine.
+3. Protéines (si apport alimentaire insuffisant).
+4. Micronutriments selon besoin.
+
+Donne-moi ton poids, ton âge et ton objectif, et je te fais un protocole personnalisé avec doses et horaires.`;
+  }
 
   return `${objectifLine}Je suis en mode secours pour l'instant, mais je peux t'aider sur l'entraînement.
 
@@ -174,6 +312,26 @@ const getChatHistory = async (req, res) => {
   }
 };
 
+/** Effacer l'historique chat Coach IA du membre connecté */
+const clearChatHistory = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId || req.user.role !== 'membre') {
+      return res.status(403).json({ success: false, message: 'Réservé aux membres.' });
+    }
+
+    await pool.execute(
+      'DELETE FROM coach_ia_messages WHERE user_id = ?',
+      [userId]
+    );
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Erreur clearChatHistory:', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
 /** Vérifier l'éligibilité (abonnement actif Trimestriel ou Annuel) */
 const checkEligibility = async (req, res) => {
   try {
@@ -184,7 +342,7 @@ const checkEligibility = async (req, res) => {
 
     const [rows] = await pool.execute(
       `SELECT a.type FROM abonnements a
-       WHERE a.user_id = ? AND a.statut = 'actif'
+       WHERE a.user_id = ? AND a.statut = 'actif' AND a.date_fin >= CURDATE()
        ORDER BY a.date_fin DESC LIMIT 1`,
       [userId]
     );
@@ -225,7 +383,7 @@ const genererProgramme = async (req, res) => {
 
     const [abos] = await pool.execute(
       `SELECT a.type FROM abonnements a
-       WHERE a.user_id = ? AND a.statut = 'actif'
+       WHERE a.user_id = ? AND a.statut = 'actif' AND a.date_fin >= CURDATE()
        ORDER BY a.date_fin DESC LIMIT 1`,
       [userId]
     );
@@ -262,19 +420,28 @@ const genererProgramme = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Les objectifs sont requis.' });
     }
 
-    const geminiKey = process.env.GEMINI_API_KEY;
-    let programme = '';
-    let regime = '';
-    let complements = '';
+        const geminiKey = process.env.GEMINI_API_KEY;
+        let programme = '';
+        let regime = '';
+        let complements = '';
 
-    if (geminiKey) {
-      const systemInstruction = 'Tu réponds uniquement en JSON valide avec les clés programme, regime, complements. Pas de markdown.';
-      const userPrompt = `Tu es un coach sportif et nutritionniste. À partir des infos suivantes, réponds en JSON avec "programme", "regime", "complements".
-- Poids: ${poidsNum ?? 'non renseigné'} kg, Taille: ${tailleNum ?? 'non renseigné'} cm, Sexe: ${sexeStr || '?'}, Âge: ${ageNum ?? '?'}
-- Objectifs: ${objectifsStr}
-- Problèmes de santé: ${problemesSanteStr || 'aucun'}
+        if (geminiKey) {
+      const systemInstruction = `Tu es un COACH EXPERT en écrivant JSON. Réponds UNIQUEMENT en JSON valide avec clés: programme, regime, complements.
+    COMPLÉMENTS à suggérer selon besoin: Créatine 5g/jour (force+hypertrophie), Protéines Whey 20-40g post-effort, D3 2000-4000UI, Zinc 15-30mg, Magnésium 300-400mg, Caféine 3-6mg/kg pré-effort, Citrulline 6-8g, Oméga-3 1-3g.
+    GROUPES MUSCLES: Poitrine (dev couché, pompes, écartés), Dos (tractions, rowing, deadlifts), Épaules (dev mil, face pulls), Bras (curls, dips), Jambes (squat, leg press, leg curl), Abdos (crunches, ab wheel, planches).
+    NUTRITION: Protéines 1.6-2.2g/kg, Glucides 2-4g/kg, Lipides 0.5-1.5g/kg, Hydrate 2-3L base + 500ml/h effort.
+    PLANS: Débutant Full Body 3x/sem, Intermé Upper/Lower 4x, Avancé PPL 5-6x.`;
 
-programme = programme d'entraînement hebdomadaire adapté (jours, exercices, séries). regime = conseils alimentaires et exemples de repas. complements = conseils compléments (ou "Aucun complément particulier" si pas pertinent). Réponds uniquement le JSON.`;
+      const userPrompt = `EXPERT JSON RESPONSE - À partir des infos, réponds SEULEMENT JSON 3 clés exactement:
+    PROFIL: Poids ${poidsNum ?? '?'} kg, Taille ${tailleNum ?? '?'} cm, Sexe: ${sexeStr || '?'}, Âge: ${ageNum ?? '?'}
+    OBJECTIFS: ${objectifsStr}
+    SANTÉ: ${problemesSanteStr || 'Aucun'}
+
+    programme = Plan entraînement semaine adapté (jours, exos, séries/reps détaillés, progression)
+    regime = Conseils alimentation (macros, calories, repas exemple journée type)
+    complements = Recommandations compléments spécifiques (créatine, protéines, vitamines, etc avec dosages)
+
+    Réponds SEULEMENT le JSON, pas de markdown.`;
 
       const result = await gemini.generate(systemInstruction, userPrompt);
       if (!result.ok) {
@@ -325,7 +492,7 @@ const chat = async (req, res) => {
 
     const [abos] = await pool.execute(
       `SELECT a.type FROM abonnements a
-       WHERE a.user_id = ? AND a.statut = 'actif'
+       WHERE a.user_id = ? AND a.statut = 'actif' AND a.date_fin >= CURDATE()
        ORDER BY a.date_fin DESC LIMIT 1`,
       [userId]
     );
@@ -388,13 +555,7 @@ const chat = async (req, res) => {
     const geminiKey = process.env.GEMINI_API_KEY;
     let reply = '';
 
-    const systemContent = `Tu es un coach sportif spécialisé en sport, entraînement et nutrition sportive. Tu réponds en français, de façon claire et encourageante.
-  Tu dois répondre seulement aux sujets liés à l'entraînement et à la nutrition sportive: exercices, technique, planification de séances, progression, récupération, prévention des blessures, principes alimentaires pour la performance/récupération.
-  Si une question sort de ce périmètre, tu refuses poliment et tu rediriges vers un sujet sport/entraînement/nutrition sportive.
-  Tu peux proposer un programme alimentaire sportif type (repas, portions, timing) mais sans diagnostic médical ni promesse thérapeutique.
-  Tu t'adaptes au niveau et aux objectifs de la personne. Si on te donne un profil (poids, taille, objectifs, problèmes de santé), tu en tiens compte dans tes réponses.
-  Réponds de manière conversationnelle, pas trop longue sauf si on te demande un programme détaillé.`;
-
+    const systemContent = getEnrichedCoachPrompt();
     const profilStr = profil && typeof profil === 'object'
       ? `Profil du membre (à prendre en compte): Poids ${profil.poids ?? '?'} kg, Taille ${profil.taille ?? '?'} cm, Objectifs: ${profil.objectifs || 'non précisés'}, Problèmes de santé: ${profil.problemesSante || 'aucun'}, Sexe: ${profil.sexe || '?'}, Âge: ${profil.age ?? '?'}.`
       : '';
@@ -446,5 +607,6 @@ module.exports = {
   checkEligibility,
   genererProgramme,
   getChatHistory,
+  clearChatHistory,
   chat,
 };

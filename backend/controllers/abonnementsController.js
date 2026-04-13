@@ -1,9 +1,29 @@
 const pool = require('../config/database');
 const { generateId, formatDate, calculateEndDate } = require('../utils/helpers');
 
+async function syncExpiredAbonnementsStatuses() {
+  // Toute souscription active dont la date de fin est passée passe automatiquement à "à renouveler".
+  await pool.execute(
+    `UPDATE abonnements
+     SET statut = 'a_renouveler'
+     WHERE statut = 'actif'
+       AND date_fin < CURDATE()`
+  );
+
+  // Si 4 jours se sont écoulés après la date de fin sans renouvellement, le statut devient "expire".
+  await pool.execute(
+    `UPDATE abonnements
+     SET statut = 'expire'
+     WHERE statut = 'a_renouveler'
+       AND date_fin <= DATE_SUB(CURDATE(), INTERVAL 4 DAY)`
+  );
+}
+
 // Obtenir tous les abonnements
 const getAllAbonnements = async (req, res) => {
   try {
+    await syncExpiredAbonnementsStatuses();
+
     const [abonnements] = await pool.execute(`
       SELECT a.*, 
         CONCAT(u.prenom, ' ', u.nom) as membre_nom,
@@ -36,6 +56,9 @@ const getAllAbonnements = async (req, res) => {
 const getAbonnementByUserId = async (req, res) => {
   try {
     const { userId } = req.params;
+
+    await syncExpiredAbonnementsStatuses();
+
     if (req.user.role === 'membre' && req.user.id !== userId) {
       return res.status(403).json({
         success: false,
@@ -47,13 +70,14 @@ const getAbonnementByUserId = async (req, res) => {
       `SELECT a.*, t.name as tarif_name, t.price as tarif_price
       FROM abonnements a
       JOIN tarifs t ON a.tarif_id = t.id
-      WHERE a.user_id = ? AND a.statut IN ('actif', 'suspendu', 'a_renouveler')
+      WHERE a.user_id = ? AND a.statut IN ('actif', 'suspendu', 'a_renouveler', 'expire')
       ORDER BY
         CASE
           WHEN a.statut = 'actif' THEN 1
           WHEN a.statut = 'suspendu' THEN 2
           WHEN a.statut = 'a_renouveler' THEN 3
-          ELSE 4
+          WHEN a.statut = 'expire' THEN 4
+          ELSE 5
         END,
         a.date_fin DESC
       LIMIT 1`,
@@ -346,6 +370,14 @@ const renewAbonnement = async (req, res) => {
     }
 
     const abonnement = abonnements[0];
+
+    if (abonnement.statut === 'a_renouveler' || abonnement.statut === 'expire') {
+      return res.status(400).json({
+        success: false,
+        message: 'Un abonnement expiré doit être renouvelé via paiement, puis validé par un administrateur.'
+      });
+    }
+
     const nouvelleDateFin = calculateEndDate(abonnement.date_fin, nouveau_type);
 
     await pool.execute(

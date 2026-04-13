@@ -1,47 +1,13 @@
-const nodemailer = require('nodemailer');
 const pool = require('../config/database');
 const { generateId } = require('./helpers');
-
-let transporter = null;
-
-function getTransporter() {
-  if (transporter) return transporter;
-  const host = (process.env.SMTP_HOST || '').trim();
-  const port = parseInt(process.env.SMTP_PORT, 10) || 587;
-  const user = (process.env.SMTP_USER || '').trim();
-  let pass = (process.env.SMTP_PASS || '').trim();
-  // Gmail attend le mot de passe d'application sans espaces (16 caractères)
-  if (pass) pass = pass.replace(/\s+/g, '');
-  if (!host || !user) {
-    return null;
-  }
-  transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    auth: user && pass ? { user, pass } : undefined,
-  });
-  return transporter;
-}
+const { getTransporter, sendEmail } = require('../services/emailService');
 
 const FROM = process.env.EMAIL_FROM || process.env.SMTP_USER || 'noreply@fitzone.com';
 const SITE_NAME = process.env.SITE_NAME || 'Fit Zone';
 
 async function sendMailDirect(to, subject, html, text) {
-  const trans = getTransporter();
-  if (!trans) {
-    console.warn('[Email] SMTP non configuré — email non envoyé:', { to, subject });
-    return { ok: false, skipped: true };
-  }
   try {
-    await trans.sendMail({
-      from: FROM,
-      to,
-      subject,
-      html: html || text,
-      text: text || html?.replace(/<[^>]+>/g, '') || '',
-    });
-    return { ok: true };
+    return await sendEmail(to, subject, html || text || '');
   } catch (err) {
     console.error('[Email] Erreur envoi:', err);
     return { ok: false, error: err.message };
@@ -64,21 +30,26 @@ async function processEmailQueue(limit = 20) {
     'SELECT id, to_email, subject, html_body, text_body FROM email_queue WHERE status = ? ORDER BY created_at ASC LIMIT ?',
     ['pending', limit]
   );
-  const trans = getTransporter();
   for (const row of rows) {
-    if (!trans) {
+    if (!getTransporter()) {
       console.warn('[Email] Queue: SMTP non configuré, emails en attente');
       break;
     }
     try {
-      await trans.sendMail({
-        from: FROM,
-        to: row.to_email,
-        subject: row.subject,
-        html: row.html_body || row.text_body,
-        text: row.text_body || (row.html_body && row.html_body.replace(/<[^>]+>/g, '')),
-      });
-      await pool.execute('UPDATE email_queue SET status = ?, sent_at = NOW() WHERE id = ?', ['sent', row.id]);
+      const sendResult = await sendEmail(
+        row.to_email,
+        row.subject,
+        row.html_body || row.text_body || ''
+      );
+
+      if (sendResult.ok) {
+        await pool.execute('UPDATE email_queue SET status = ?, sent_at = NOW() WHERE id = ?', ['sent', row.id]);
+      } else {
+        await pool.execute(
+          'UPDATE email_queue SET status = ?, error_message = ? WHERE id = ?',
+          ['failed', String(sendResult.error || 'Erreur envoi').substring(0, 500), row.id]
+        );
+      }
     } catch (err) {
       await pool.execute(
         'UPDATE email_queue SET status = ?, error_message = ? WHERE id = ?',
@@ -150,6 +121,23 @@ function sendConfirmationReservation(toEmail, prenom, activite, dateSeance, heur
   return sendMailDirect(toEmail, subject, html).catch(() => {});
 }
 
+function sendCoachSeanceAssigned(toEmail, prenom, activite, dateSeance, heureDebut, heureFin, salle) {
+  const subject = `Nouvelle séance assignée — ${SITE_NAME}`;
+  const html = `
+    <p>Bonjour ${prenom || 'Coach'},</p>
+    <p>Une nouvelle séance vous a été assignée par l'administration.</p>
+    <ul>
+      <li><strong>Activité :</strong> ${activite || '—'}</li>
+      <li><strong>Date :</strong> ${dateSeance || '—'}</li>
+      <li><strong>Heure :</strong> ${heureDebut || '—'}${heureFin ? ` - ${heureFin}` : ''}</li>
+      <li><strong>Salle :</strong> ${salle || '—'}</li>
+    </ul>
+    <p>Merci de vérifier votre planning coach.</p>
+    <p>L'équipe ${SITE_NAME}</p>
+  `;
+  return sendMailDirect(toEmail, subject, html).catch(() => {});
+}
+
 // Envoyer les rappels (à appeler par un cron ou une route protégée)
 async function sendScheduledReminders() {
   const results = { rappelAbo: 0, rappelSeance: 0, errors: [] };
@@ -211,5 +199,6 @@ module.exports = {
   sendRappelFinAbonnement,
   sendRappelSeance,
   sendConfirmationReservation,
+  sendCoachSeanceAssigned,
   sendScheduledReminders,
 };

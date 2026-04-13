@@ -2,7 +2,7 @@ const pool = require('../config/database');
 const bcrypt = require('bcrypt');
 const { generateToken } = require('../middleware/auth');
 const { generateId } = require('../utils/helpers');
-const { queueEmail } = require('../utils/email');
+const { sendEmail } = require('../services/emailService');
 const {
   RESET_CODE_TTL_MINUTES,
   RESEND_COOLDOWN_SECONDS,
@@ -25,6 +25,12 @@ const normalizeCin = (cin) => String(cin ?? '').replace(/\D/g, '');
 const normalizeTelephone = (telephone) => String(telephone ?? '').replace(/\D/g, '');
 const normalizeLoginEmail = (email) => String(email ?? '').trim().toLowerCase();
 const normalizeRegisterEmail = (email) => String(email ?? '').trim().toLowerCase();
+const normalizeSexe = (sexe) => {
+  const value = String(sexe ?? '').trim().toLowerCase();
+  if (!value) return null;
+  if (value === 'homme' || value === 'femme') return value;
+  return null;
+};
 
 const buildDuplicateMessage = (field) => {
   if (field === 'email') return 'Cet email est déjà utilisé';
@@ -229,6 +235,7 @@ const login = async (req, res) => {
       id: user.id,
       nom: user.nom,
       prenom: user.prenom,
+      sexe: user.sexe ?? null,
       email: user.email,
       role: user.role,
       telephone: user.telephone ?? null,
@@ -260,10 +267,11 @@ const login = async (req, res) => {
 // Inscription (créer un compte membre) - public
 const register = async (req, res) => {
   try {
-    const { nom, prenom, email, password, telephone, cin, dateOfBirth, profilePhotoPath } = req.body;
+    const { nom, prenom, sexe, email, password, telephone, cin, dateOfBirth, profilePhotoPath } = req.body;
     const normalizedEmail = normalizeRegisterEmail(email);
     const normalizedCin = normalizeCin(cin);
     const normalizedTelephone = normalizeTelephone(telephone);
+    const normalizedSexe = normalizeSexe(sexe);
 
     if (!nom || !prenom || !normalizedEmail || !password) {
       return res.status(400).json({
@@ -307,6 +315,13 @@ const register = async (req, res) => {
       });
     }
 
+    if (sexe != null && String(sexe).trim() !== '' && !normalizedSexe) {
+      return res.status(400).json({
+        success: false,
+        message: 'Sexe invalide (valeurs acceptées: homme ou femme)'
+      });
+    }
+
     // Vérifier l'âge (>=18)
     if (dateOfBirth) {
       const birthDate = new Date(dateOfBirth);
@@ -343,7 +358,7 @@ const register = async (req, res) => {
     );
 
     // Essayer de mettre à jour les champs optionnels (si les colonnes existent)
-    if (dateOfBirth || profilePhotoPath) {
+    if (dateOfBirth || profilePhotoPath || normalizedSexe) {
       try {
         const updateFields = [];
         const updateValues = [];
@@ -355,6 +370,10 @@ const register = async (req, res) => {
         if (profilePhotoPath) {
           updateFields.push('profile_photo_path = ?');
           updateValues.push(profilePhotoPath);
+        }
+        if (normalizedSexe) {
+          updateFields.push('sexe = ?');
+          updateValues.push(normalizedSexe);
         }
         
         if (updateFields.length > 0) {
@@ -384,6 +403,7 @@ const register = async (req, res) => {
         id: userId,
         nom,
         prenom,
+        sexe: normalizedSexe,
         email: normalizedEmail,
         role: 'membre',
         statut_membre: 'EN_ATTENTE',
@@ -408,7 +428,7 @@ const register = async (req, res) => {
 const getMe = async (req, res) => {
   try {
     const [users] = await pool.execute(
-      'SELECT id, nom, prenom, email, role, telephone, cin, statut_membre, numero_membre, created_at FROM users WHERE id = ?',
+      'SELECT id, nom, prenom, sexe, email, role, telephone, cin, statut_membre, numero_membre, created_at FROM users WHERE id = ?',
       [req.user.id]
     );
 
@@ -484,11 +504,19 @@ const forgotPassword = async (req, res) => {
 
     const emailHtml = buildResetCodeEmailHtml(user.prenom, resetCode, ttlMinutes);
 
-    await queueEmail(
+    const sendResult = await sendEmail(
       normalizedEmail,
       '🔐 Réinitialisation de mot de passe - FitZone',
       emailHtml
     );
+
+    if (!sendResult.ok) {
+      console.error('Erreur envoi email forgotPassword:', sendResult.error);
+      return res.status(500).json({
+        success: false,
+        message: 'Impossible d\'envoyer l\'email pour le moment'
+      });
+    }
 
     res.json({
       success: true,
@@ -544,11 +572,19 @@ const resendResetCode = async (req, res) => {
       creationResult.ttlMinutes
     );
 
-    await queueEmail(
+    const sendResult = await sendEmail(
       normalizedEmail,
       '🔁 Nouveau code de réinitialisation - FitZone',
       emailHtml
     );
+
+    if (!sendResult.ok) {
+      console.error('Erreur envoi email resendResetCode:', sendResult.error);
+      return res.status(500).json({
+        success: false,
+        message: 'Impossible d\'envoyer l\'email pour le moment'
+      });
+    }
 
     return res.json({
       success: true,
@@ -683,11 +719,19 @@ const resetPassword = async (req, res) => {
       </p>
     `;
     
-    await queueEmail(
+    const sendResult = await sendEmail(
       normalizedEmail,
       '✅ Mot de passe réinitialisé - FitZone',
       confirmHtml
     );
+
+    if (!sendResult.ok) {
+      console.error('Erreur envoi email resetPassword:', sendResult.error);
+      return res.status(500).json({
+        success: false,
+        message: 'Mot de passe mis à jour, mais email de confirmation non envoyé'
+      });
+    }
 
     res.json({
       success: true,

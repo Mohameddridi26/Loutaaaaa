@@ -40,6 +40,7 @@ interface Dossier {
 interface Demande {
   id: string;
   status?: "PENDING" | "APPROVED" | "REJECTED";
+  demande_type?: "inscription" | "renouvellement";
   nom: string;
   prenom: string;
   email: string;
@@ -47,6 +48,7 @@ interface Demande {
   telephone: string | null;
   cin: string | null;
   type_abonnement: string | null;
+  date_of_birth: string | null;
   date_inscription: string | null;
   created_at: string | null;
   dossier?: Dossier;
@@ -90,15 +92,19 @@ const DemandesInscriptionPage = () => {
   const handleAccept = async (userId: string) => {
     setActionId(userId);
     try {
+      const demande = demandes.find((d) => d.id === userId);
       const res = await api.post<{ message?: string; membre?: { numero_membre: string } }>(
         `/api/demandes-inscription/${userId}/accept`
       );
       if (res.success) {
         toast({
           title: "Demande acceptée",
-          description: res.membre?.numero_membre
-            ? `Membre actif. N° ${res.membre.numero_membre}`
-            : "L'abonnement a été activé.",
+          description: res.message
+            || (demande?.demande_type === "renouvellement"
+              ? "Le renouvellement a été validé et l'abonnement est actif."
+              : res.membre?.numero_membre
+                ? `Membre actif. N° ${res.membre.numero_membre}`
+                : "L'abonnement a été activé."),
         });
         await refetchInscriptions();
         await fetchDemandes();
@@ -112,11 +118,20 @@ const DemandesInscriptionPage = () => {
   };
 
   const handleRefuse = async (userId: string) => {
-    if (!confirm("Refuser cette demande ? Le membre ne pourra pas accéder à l'espace membre.")) return;
+    const demande = demandes.find((d) => d.id === userId);
+    const confirmMessage = demande?.demande_type === "renouvellement"
+      ? "Refuser cette demande de renouvellement ?"
+      : "Refuser cette demande ? Le membre ne pourra pas accéder à l'espace membre.";
+    if (!confirm(confirmMessage)) return;
     setActionId(userId);
     try {
       await api.post(`/api/demandes-inscription/${userId}/refuse`);
-      toast({ title: "Demande refusée", description: "Le membre a été notifié du refus." });
+      toast({
+        title: "Demande refusée",
+        description: demande?.demande_type === "renouvellement"
+          ? "Le renouvellement a été refusé."
+          : "Le membre a été notifié du refus.",
+      });
       await refetchInscriptions();
       await fetchDemandes();
     } catch (err: unknown) {
@@ -153,7 +168,7 @@ const DemandesInscriptionPage = () => {
                     <Sparkles className="w-6 h-6 text-primary/80" />
                   </h1>
                   <p className="text-muted-foreground text-sm mt-0.5">
-                    Validez ou refusez les nouveaux membres. Acceptation = abonnement actif + numéro membre.
+                    Gérez ici les demandes d'inscription et de renouvellement. Les renouvellements validés réactivent l'abonnement du membre.
                   </p>
                 </div>
               </div>
@@ -208,6 +223,12 @@ const DemandesInscriptionPage = () => {
                             <Badge variant="outline" className="bg-amber-500/20 text-amber-600 border-amber-500/30">
                               {d.status || "PENDING"}
                             </Badge>
+                            <Badge
+                              variant="outline"
+                              className="ml-2 bg-primary/15 text-primary border-primary/30"
+                            >
+                              {d.demande_type === "renouvellement" ? "Renouvellement" : "Inscription"}
+                            </Badge>
                           </div>
                           <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-0.5">
                             <Mail className="w-3.5 h-3.5" />
@@ -225,7 +246,7 @@ const DemandesInscriptionPage = () => {
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1">
                         <Calendar className="w-3.5 h-3.5 text-primary" />
-                        {formatDate(d.date_inscription)}
+                        {formatDate(d.date_of_birth)}
                       </span>
                     </div>
 
@@ -312,6 +333,11 @@ const DemandesInscriptionPage = () => {
                                 <span className="font-medium">CIN :</span> {d.cin}
                               </p>
                             )}
+                            {d.date_of_birth && (
+                              <p className="text-muted-foreground">
+                                <span className="font-medium">Date de naissance :</span> {formatDate(d.date_of_birth)}
+                              </p>
+                            )}
                             {d.dossier.pieces_manquantes.length > 0 && (
                               <div className="rounded-md bg-amber-500/10 border border-amber-500/30 p-3">
                                 <p className="font-medium text-amber-700 dark:text-amber-400 mb-1">Pièces manquantes :</p>
@@ -339,7 +365,7 @@ const DemandesInscriptionPage = () => {
                         ) : (
                           <>
                             <CheckCircle className="w-4 h-4 mr-2" />
-                            Accepter
+                            {d.demande_type === "renouvellement" ? "Accepter le renouvellement" : "Accepter la demande"}
                           </>
                         )}
                       </Button>
@@ -355,7 +381,7 @@ const DemandesInscriptionPage = () => {
                         ) : (
                           <>
                             <XCircle className="w-4 h-4 mr-2" />
-                            Refuser
+                            {d.demande_type === "renouvellement" ? "Refuser le renouvellement" : "Refuser la demande"}
                           </>
                         )}
                       </Button>

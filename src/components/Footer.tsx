@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Dumbbell, Facebook, Instagram, Youtube, Mail, Phone, MapPin } from "lucide-react";
+import { Dumbbell, Instagram, Youtube, Mail, Phone, MapPin } from "lucide-react";
 
 const Footer = () => {
   return (
@@ -22,20 +22,22 @@ const Footer = () => {
             </p>
             <div className="flex gap-3">
               <a
-                href="#"
-                className="w-11 h-11 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-300"
-              >
-                <Facebook className="w-5 h-5" />
-              </a>
-              <a
-                href="#"
-                className="w-11 h-11 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-300"
+                href="https://www.instagram.com/fitzonetn/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-11 h-11 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-300 hover:scale-110"
+                title="Suivez-nous sur Instagram"
+                aria-label="Instagram"
               >
                 <Instagram className="w-5 h-5" />
               </a>
               <a
-                href="#"
-                className="w-11 h-11 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-300"
+                href="https://www.youtube.com/@FITZONE-g8m"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-11 h-11 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-300 hover:scale-110"
+                title="Suivez-nous sur YouTube"
+                aria-label="YouTube"
               >
                 <Youtube className="w-5 h-5" />
               </a>
@@ -50,9 +52,7 @@ const Footer = () => {
                 { name: "Accueil", href: "/" },
                 { name: "À propos", href: "/#a-propos" },
                 { name: "Services", href: "/services" },
-                { name: "Planning", href: "/planning" },
                 { name: "Tarifs", href: "/tarifs" },
-                { name: "Dashboard", href: "/dashboard" },
               ].map((link) => (
                 <li key={link.name}>
                   <Link
@@ -97,19 +97,19 @@ const Footer = () => {
               <li className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-primary shrink-0 mt-0.5" />
                 <span className="text-muted-foreground">
-                  123 Avenue du Sport<br />75001 Paris, France
+                  3 Rue Salah Ayach, Le Kef
                 </span>
               </li>
               <li className="flex items-center gap-3">
                 <Phone className="w-5 h-5 text-primary" />
-                <a href="tel:+33123456789" className="text-muted-foreground hover:text-primary transition-colors">
-                  +33 1 23 45 67 89
+                <a href="tel:+21696094360" className="text-muted-foreground hover:text-primary transition-colors">
+                  +216 96094360
                 </a>
               </li>
               <li className="flex items-center gap-3">
                 <Mail className="w-5 h-5 text-primary" />
-                <a href="mailto:contact@fitzone.com" className="text-muted-foreground hover:text-primary transition-colors">
-                  contact@fitzone.com
+                <a href="mailto:dridiii.mohamedd@gmail.com" className="text-muted-foreground hover:text-primary transition-colors">
+                  dridiii.mohamedd@gmail.com
                 </a>
               </li>
             </ul>
