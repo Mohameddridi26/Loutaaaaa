@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell, QrCode, type LucideIcon } from "lucide-react";
+import { Menu, X, Dumbbell, LogIn, LogOut, User, CreditCard, Calendar, FileText, AlertTriangle, Bell, QrCode, Search, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationsContext";
 import SettingsMenu from "@/components/SettingsMenu";
@@ -28,12 +30,46 @@ const coachTabLinks = [
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [memberAbonnementStatut, setMemberAbonnementStatut] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const { user, isAdmin, isMembre, isMembreActif, isCoach, logout } = useAuth();
   const { notifications, totalCount, markAsConsulted } = useNotifications();
 
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (!isMembre || !user?.id) {
+      setMemberAbonnementStatut(null);
+      return;
+    }
+
+    let isMounted = true;
+    api
+      .get<{ success: boolean; abonnement?: { statut?: string } | null }>(`/api/abonnements/user/${user.id}`)
+      .then((res) => {
+        if (!isMounted) return;
+        setMemberAbonnementStatut(res?.abonnement?.statut ?? null);
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setMemberAbonnementStatut(null);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isMembre, user?.id, location.pathname]);
+
   const isEspaceMembre = location.pathname.startsWith("/espace-membre");
   const isEspaceCoach = location.pathname.startsWith("/espace-coach");
+  const isMembreExpire = isMembre && memberAbonnementStatut === "expire";
 
   // Dans l'espace membre : nav = onglets membre uniquement. Dans l'espace coach : nav = onglets coach uniquement.
   const publicLinks = [
@@ -49,7 +85,8 @@ const Navbar = () => {
   const planningLink = null;
   const adminLinks = isAdmin
     ? [
-        { name: "Admin", href: "/admin" },
+        { name: "Dashboard", href: "/admin#dashboard" },
+        { name: "Admin", href: "/admin#validations" },
         { name: "Abonnements", href: "/abonnements" },
       ]
     : [];
@@ -67,7 +104,11 @@ const Navbar = () => {
 
   // En espace membre : onglets membre. En espace coach : onglets coach uniquement. Sinon : liens classiques.
   const navLinks = isEspaceMembre && isMembreActif
-    ? memberTabLinks
+    ? (isMembreExpire
+        ? memberTabLinks.filter((link) =>
+            link.href === "/espace-membre/profil" || link.href === "/espace-membre/abonnement"
+          )
+        : memberTabLinks)
     : isEspaceCoach && isCoach
       ? coachTabLinks
       : [
@@ -82,6 +123,11 @@ const Navbar = () => {
   const isActive = (href: string) => {
     if (href.startsWith("/espace-membre/")) return location.pathname === href || (href === "/espace-membre/profil" && location.pathname === "/espace-membre");
     if (href.startsWith("/espace-coach")) return location.pathname === href || (href === "/espace-coach/profil" && location.pathname === "/espace-coach");
+    if (href.startsWith("/admin#")) {
+      const targetHash = href.slice("/admin".length);
+      return location.pathname === "/admin" && location.hash === targetHash;
+    }
+    if (href === "/admin") return location.pathname === "/admin";
     if (href === "/#a-propos") return location.pathname === "/" && location.hash === "#a-propos";
     return location.pathname === href;
   };
@@ -138,6 +184,14 @@ const Navbar = () => {
           <div className="hidden md:flex items-center gap-3">
             {user ? (
               <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title="Recherche"
+                  onClick={() => setIsSearchOpen((v) => !v)}
+                >
+                  <Search className="w-5 h-5" />
+                </Button>
                 {totalCount > 0 && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -198,6 +252,38 @@ const Navbar = () => {
         </div>
       </div>
 
+      {isSearchOpen && (
+        <div className="border-t border-border bg-background/95 backdrop-blur-xl">
+          <div className="container mx-auto px-4 lg:px-8 py-3">
+            <div className="flex items-center gap-2">
+              <Search className="h-4 w-4 text-muted-foreground" />
+              <Input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Rechercher..."
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setIsSearchOpen(false);
+                    setSearchQuery("");
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsSearchOpen(false);
+                  setSearchQuery("");
+                }}
+              >
+                Fermer
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isOpen && (
         <div className="md:hidden bg-card border-t border-border animate-fade-in">
           <div className="container mx-auto px-4 py-6 space-y-4">
@@ -223,6 +309,14 @@ const Navbar = () => {
               <div className="pt-4 border-t border-border space-y-2">
                 <p className="text-sm text-muted-foreground">{user.prenom} {user.nom} ({user.role})</p>
                 <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    title="Recherche"
+                    onClick={() => setIsSearchOpen((v) => !v)}
+                  >
+                    <Search className="w-4 h-4" />
+                  </Button>
                   <SettingsMenu />
                   <Button variant="outline" className="flex-1" onClick={() => { logout(); setIsOpen(false); }} asChild>
                     <Link to="/">

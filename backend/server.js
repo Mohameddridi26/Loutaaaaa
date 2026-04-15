@@ -33,6 +33,7 @@ const presencesRoutes = require('./routes/presences');
 const cronRoutes = require('./routes/cron');
 const coachIaRoutes = require('./routes/coachIa');
 const testEmailRoutes = require('./routes/testEmail');
+const siteSettingsRoutes = require('./routes/siteSettings');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -50,6 +51,7 @@ app.use('/api/paiements', paiementsRoutes);
 app.use('/api/presences', presencesRoutes);
 app.use('/api/cron', cronRoutes);
 app.use('/api/coach-ia', coachIaRoutes);
+app.use('/api/site-settings', siteSettingsRoutes);
 app.use('/api', testEmailRoutes);
 
 // Route de test

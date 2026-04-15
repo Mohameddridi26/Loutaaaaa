@@ -25,6 +25,7 @@ export interface Abonnement {
   membreNom: string;
   membreEmail: string;
   membreTel: string;
+  membreSexe?: "homme" | "femme" | null;
   membreProfilePhotoPath?: string | null;
   type: TypeAbonnement;
   prix: number;

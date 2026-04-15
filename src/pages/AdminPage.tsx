@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   FileCheck,
   Calendar,
@@ -20,13 +20,14 @@ import {
   User,
   MessageSquare,
   CheckCircle,
+  BarChart3,
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CalendarPreview from "@/components/CalendarPreview";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -71,10 +72,12 @@ import { coursData, type SportId } from "@/lib/cours";
 import { domainesSpecialite, type Disponibilite } from "@/lib/coach";
 import { useTarifs } from "@/contexts/TarifsContext";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { typesReportConfig, statutReportConfig, type StatutReport } from "@/lib/reports";
 import { Textarea } from "@/components/ui/textarea";
+import AdminDashboard from "@/components/admin/AdminDashboard";
 
 const statutConfig: Record<StatutInscription, { label: string; className: string }> = {
   en_attente_validation: {
@@ -102,6 +105,31 @@ interface Coach {
   disponibilites?: Disponibilite[]; // Disponibilités du coach
 }
 
+interface SiteSettingsForm {
+  nom: string;
+  aboutText: string;
+  adresse: string;
+  ville: string;
+  telephone: string;
+  email: string;
+  horaires: string;
+  googleMapsLink: string;
+  googleMapsEmbedUrl: string;
+}
+
+const DEFAULT_SITE_SETTINGS: SiteSettingsForm = {
+  nom: "Fit Zone",
+  aboutText:
+    "Fit Zone est une salle de sport moderne pensée pour tous les niveaux. Notre mission est de vous offrir un encadrement sérieux, des équipements performants et une ambiance motivante pour transformer vos objectifs en résultats durables.",
+  adresse: "3 Rue Salah Ayach",
+  ville: "Le Kef, Tunisie",
+  telephone: "+216 96094360",
+  email: "dridiii.mohamedd@gmail.com",
+  horaires: "Lun–Ven 6h–22h, Sam–Dim 8h–20h",
+  googleMapsLink: "https://www.google.com/maps/search/?api=1&query=3+Rue+Salah+Ayach,+Le+Kef,+Tunisie",
+  googleMapsEmbedUrl: "https://www.google.com/maps?q=3+Rue+Salah+Ayach,+Le+Kef,+Tunisie&output=embed",
+};
+
 // Mapping entre les activités et les spécialités
 const mappingActiviteSpecialite: Record<SportId, string> = {
   musculation: "Musculation",
@@ -114,7 +142,9 @@ const mappingActiviteSpecialite: Record<SportId, string> = {
 
 const AdminPage = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { toast } = useToast();
+  const { user } = useAuth();
   const { inscriptions, setInscriptions, refetch: refetchInscriptions } = useInscriptions();
   const { reservations, refetch: refetchReservations } = useReservations();
   const { reports, repondreReport, supprimerReportApi, modifierReport, getReportsEnAttente } = useReports();
@@ -140,18 +170,31 @@ const AdminPage = () => {
   const [conflitDetecte, setConflitDetecte] = useState<ConflitCoach | null>(null);
   const [coachs, setCoachs] = useState<Coach[]>([]);
   const [coachsLoading, setCoachsLoading] = useState(true);
-  const [adminTab, setAdminTab] = useState("validations");
+  const [adminTab, setAdminTab] = useState(() => {
+    const hash = window.location.hash.slice(1);
+    if (hash === "dashboard" || hash === "validations" || hash === "coachs" || hash === "planning" || hash === "signalements" || hash === "modification") {
+      return hash;
+    }
+    return "validations";
+  });
   const [documentsInscriptionDialog, setDocumentsInscriptionDialog] = useState<Inscription | null>(null);
+  const [siteSettings, setSiteSettings] = useState<SiteSettingsForm>(DEFAULT_SITE_SETTINGS);
+  const [siteSettingsLoading, setSiteSettingsLoading] = useState(false);
+  const [siteSettingsSaving, setSiteSettingsSaving] = useState(false);
 
-  // Synchroniser l'onglet avec le hash (#signalements, #validations, #planning)
+  // Synchroniser l'onglet avec le hash
   useEffect(() => {
     const hash = location.hash.slice(1);
-    if (hash === "signalements" || hash === "validations" || hash === "planning") {
+    if (
+      hash === "dashboard" ||
+      hash === "validations" ||
+      hash === "coachs" ||
+      hash === "planning" ||
+      hash === "signalements" ||
+      hash === "modification"
+    ) {
       setAdminTab(hash);
-      if (hash === "signalements") {
-        const n = getReportsEnAttente().length;
-        if (n > 0) markAsConsulted("signalements", n);
-      } else if (hash === "validations") {
+      if (hash === "validations") {
         const n = inscriptions.filter(
           (i) => i.statut !== "valide" && i.statut !== "rejete"
         ).length;
@@ -161,6 +204,9 @@ const AdminPage = () => {
           (s) => new Date(s.date + "T" + s.heureDebut) >= new Date()
         ).length;
         if (n > 0) markAsConsulted("seances_admin", n);
+      } else if (hash === "signalements") {
+        const n = getReportsEnAttente().length;
+        if (n > 0) markAsConsulted("signalements", n);
       }
     }
   }, [location.hash, inscriptions, seances, getReportsEnAttente, markAsConsulted]);
@@ -198,6 +244,24 @@ const AdminPage = () => {
       cancelled = true;
     };
   }, []);
+
+  const refetchSiteSettings = useCallback(async () => {
+    setSiteSettingsLoading(true);
+    try {
+      const res = await api.get<{ success: boolean; settings?: Partial<SiteSettingsForm> }>("/api/site-settings/public");
+      if (res.success && res.settings) {
+        setSiteSettings((prev) => ({ ...prev, ...res.settings }));
+      }
+    } catch {
+      setSiteSettings(DEFAULT_SITE_SETTINGS);
+    } finally {
+      setSiteSettingsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refetchSiteSettings();
+  }, [refetchSiteSettings]);
 
   const refetchCoachs = useCallback(async () => {
     try {
@@ -772,102 +836,74 @@ const AdminPage = () => {
   const formatDate = (dateStr: string) =>
     format(new Date(dateStr), "d MMM yyyy", { locale: fr });
 
+  if (adminTab === "dashboard") {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="pt-24 pb-20">
+          <div className="container mx-auto px-4 lg:px-8">
+            <AdminDashboard
+              admin={{
+                nom: user?.nom ?? "Admin",
+                prenom: user?.prenom ?? "",
+                email: user?.email ?? "",
+                role: user?.role ?? "admin",
+              }}
+              abonnements={abonnements}
+              inscriptions={inscriptionsEnBase}
+              reports={reports}
+              reservations={reservations}
+              seances={seances}
+              kpis={{
+                demandesInscription: demandesEnAttenteCount,
+                dossiersAValider: aValider,
+                dossiersPiecesManquantes: aPieces,
+                abonnementsARenouveler: abonnementsExpirant,
+              }}
+            />
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="pt-24 pb-20">
         <div className="container mx-auto px-4 lg:px-8">
           {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-xl bg-primary/20 flex items-center justify-center">
-                <Shield className="w-7 h-7 text-primary" />
-              </div>
-              <div>
-                <p className="text-primary uppercase tracking-widest text-sm font-semibold">
-                  Administration
-                </p>
-                <h1 className="font-display text-4xl md:text-5xl font-bold">
-                  Espace <span className="text-gradient-gold">Admin</span>
-                </h1>
-                <p className="text-muted-foreground mt-1">
-                  Validation des dossiers, gestion et tableau de bord décisionnel.
-                </p>
-              </div>
+          <div className="mb-6 flex items-center gap-3">
+            <div className="w-11 h-11 rounded-lg bg-primary/15 flex items-center justify-center border border-primary/30">
+              <Shield className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <p className="text-primary uppercase tracking-[0.22em] text-xs font-semibold">Administration</p>
+              <h1 className="font-display text-3xl md:text-4xl font-bold leading-none">
+                Espace <span className="text-gradient-gold">Admin</span>
+              </h1>
             </div>
           </div>
 
-          {/* Stats */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <Link to="/demandes-inscription" className="block">
-              <div className="glass-card p-6 hover:border-primary/50 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
-                    <FileCheck className="w-6 h-6 text-primary" />
-                  </div>
-                  <div>
-                    <p className="font-display text-2xl font-bold">{demandesEnAttenteCount}</p>
-                    <p className="text-muted-foreground text-sm">Demandes d'inscription</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
-            <Link to="/admin#validations" className="block">
-              <div className="glass-card p-6 hover:border-primary/50 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center">
-                    <FileCheck className="w-6 h-6 text-amber-500" />
-                  </div>
-                  <div>
-                    <p className="font-display text-2xl font-bold">{aValider}</p>
-                    <p className="text-muted-foreground text-sm">À valider (dossiers)</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
-            <Link to="/admin#validations" className="block">
-              <div className="glass-card p-6 hover:border-primary/50 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-orange-500/20 flex items-center justify-center">
-                    <FileWarning className="w-6 h-6 text-orange-500" />
-                  </div>
-                  <div>
-                    <p className="font-display text-2xl font-bold">{aPieces}</p>
-                    <p className="text-muted-foreground text-sm">En attente de pièces</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
-            <Link to="/abonnements?tab=a_renouveler" className="block">
-              <div className="glass-card p-6 hover:border-primary/50 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-red-500/20 flex items-center justify-center">
-                    <AlertTriangle className="w-6 h-6 text-red-500" />
-                  </div>
-                  <div>
-                    <p className="font-display text-2xl font-bold">{abonnementsExpirant}</p>
-                    <p className="text-muted-foreground text-sm">Abonnements à renouveler</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
-          </div>
+          <div className="rounded-2xl border border-border/70 bg-card/35 p-4 md:p-6 mb-8">
 
-          {/* Tabs */}
-          <div className="glass-card p-6">
             <Tabs
               value={adminTab}
               onValueChange={(v) => {
                 setAdminTab(v);
+                navigate(`/admin#${v}`, { replace: true });
                 if (v === "signalements") {
                   const n = getReportsEnAttente().length;
                   if (n > 0) markAsConsulted("signalements", n);
-                } else if (v === "validations") {
+                }
+                if (v === "validations") {
                   const n = inscriptions.filter(
                     (i) => i.statut !== "valide" && i.statut !== "rejete"
                   ).length;
                   if (n > 0) markAsConsulted("demandes", n);
-                } else if (v === "planning") {
+                }
+                if (v === "planning") {
                   const n = seances.filter(
                     (s) => new Date(s.date + "T" + s.heureDebut) >= new Date()
                   ).length;
@@ -876,22 +912,41 @@ const AdminPage = () => {
               }}
               className="w-full"
             >
-              <TabsList className="grid w-full grid-cols-4 lg:w-auto lg:inline-grid mb-6 bg-secondary">
-                <TabsTrigger value="validations" className="flex items-center gap-2">
+              <TabsList className="grid w-full grid-cols-2 xl:grid-cols-5 gap-1.5 h-auto bg-secondary/65 p-1 rounded-xl mb-8 max-w-[1150px]">
+                <TabsTrigger
+                  value="validations"
+                  className="h-auto justify-start gap-2 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-foreground"
+                >
                   <FileCheck className="w-4 h-4" />
                   Validations
                 </TabsTrigger>
-                <TabsTrigger value="coachs" className="flex items-center gap-2">
+                <TabsTrigger
+                  value="coachs"
+                  className="h-auto justify-start gap-2 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-foreground"
+                >
                   <User className="w-4 h-4" />
                   Gestion des coaches
                 </TabsTrigger>
-                <TabsTrigger value="planning" className="flex items-center gap-2">
+                <TabsTrigger
+                  value="planning"
+                  className="h-auto justify-start gap-2 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-foreground"
+                >
                   <Calendar className="w-4 h-4" />
                   Planning
                 </TabsTrigger>
-                <TabsTrigger value="signalements" className="flex items-center gap-2">
+                <TabsTrigger
+                  value="signalements"
+                  className="h-auto justify-start gap-2 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-foreground"
+                >
                   <AlertTriangle className="w-4 h-4" />
                   Signalements
+                </TabsTrigger>
+                <TabsTrigger
+                  value="modification"
+                  className="h-auto justify-start gap-2 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-foreground"
+                >
+                  <Edit className="w-4 h-4" />
+                  Modification
                 </TabsTrigger>
               </TabsList>
 
@@ -903,6 +958,7 @@ const AdminPage = () => {
                   Consultez ici les dossiers et les documents. 
                   Les actions « Accepter / Refuser » des nouveaux membres se font dans la page Demandes d'inscription.
                 </p>
+
                 <div className="rounded-lg border border-border overflow-hidden">
                   <Table>
                     <TableHeader>
@@ -916,9 +972,16 @@ const AdminPage = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {inscriptionsEnBase
-                        .filter((i) => i.statut !== "valide" && i.statut !== "rejete")
-                        .map((inscription) => (
+                      {inscriptionsEnBase.filter((i) => i.statut !== "valide" && i.statut !== "rejete").length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                            Aucun dossier en attente.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        inscriptionsEnBase
+                          .filter((i) => i.statut !== "valide" && i.statut !== "rejete")
+                          .map((inscription) => (
                           <TableRow key={inscription.id} className="border-border">
                             <TableCell>
                               <div>
@@ -991,13 +1054,148 @@ const AdminPage = () => {
                               </div>
                             </TableCell>
                           </TableRow>
-                        ))}
+                        ))
+                      )}
                     </TableBody>
                   </Table>
                 </div>
               </TabsContent>
 
-              <TabsContent value="coachs">
+              <TabsContent value="modification" id="modification">
+                <h2 className="font-display text-xl font-bold mb-4">Parametres de modification</h2>
+                <p className="text-muted-foreground mb-6">
+                  Modifiez ici les informations affichees dans la section A propos de la salle.
+                </p>
+
+                <Card className="border border-border/70 bg-card/85 mb-6">
+                  <CardHeader>
+                    <CardTitle className="text-2xl">Modifier la section "A propos de la salle"</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {siteSettingsLoading ? (
+                      <p className="text-sm text-muted-foreground">Chargement des informations...</p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="site-nom">Nom de la salle</Label>
+                            <Input
+                              id="site-nom"
+                              value={siteSettings.nom}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, nom: e.target.value }))}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="site-telephone">Numero de telephone</Label>
+                            <Input
+                              id="site-telephone"
+                              value={siteSettings.telephone}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, telephone: e.target.value }))}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="site-adresse">Adresse</Label>
+                            <Input
+                              id="site-adresse"
+                              value={siteSettings.adresse}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, adresse: e.target.value }))}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="site-ville">Ville</Label>
+                            <Input
+                              id="site-ville"
+                              value={siteSettings.ville}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, ville: e.target.value }))}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="site-email">Email contact</Label>
+                            <Input
+                              id="site-email"
+                              value={siteSettings.email}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, email: e.target.value }))}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="site-horaires">Horaires</Label>
+                            <Input
+                              id="site-horaires"
+                              value={siteSettings.horaires}
+                              onChange={(e) => setSiteSettings((prev) => ({ ...prev, horaires: e.target.value }))}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="site-about">Texte A propos</Label>
+                          <Textarea
+                            id="site-about"
+                            value={siteSettings.aboutText}
+                            onChange={(e) => setSiteSettings((prev) => ({ ...prev, aboutText: e.target.value }))}
+                            rows={4}
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="site-link">Coordonnees Google Maps (lien)</Label>
+                          <Input
+                            id="site-link"
+                            value={siteSettings.googleMapsLink}
+                            onChange={(e) => setSiteSettings((prev) => ({ ...prev, googleMapsLink: e.target.value }))}
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="site-embed">Coordonnees Google Maps (embed iframe)</Label>
+                          <Input
+                            id="site-embed"
+                            value={siteSettings.googleMapsEmbedUrl}
+                            onChange={(e) => setSiteSettings((prev) => ({ ...prev, googleMapsEmbedUrl: e.target.value }))}
+                          />
+                        </div>
+
+                        <div className="flex justify-end">
+                          <Button
+                            onClick={async () => {
+                              setSiteSettingsSaving(true);
+                              try {
+                                const res = await api.put<{ success: boolean; message?: string }>("/api/site-settings", siteSettings);
+                                if (res.success) {
+                                  toast({
+                                    title: "Informations mises a jour",
+                                    description: "La section A propos de la salle a ete enregistree.",
+                                  });
+                                }
+                              } catch (err) {
+                                const e = err as { message?: string };
+                                toast({
+                                  variant: "destructive",
+                                  title: "Erreur",
+                                  description: e?.message ?? "Impossible d'enregistrer les informations.",
+                                });
+                              } finally {
+                                setSiteSettingsSaving(false);
+                              }
+                            }}
+                            disabled={siteSettingsSaving}
+                          >
+                            {siteSettingsSaving ? "Enregistrement..." : "Enregistrer"}
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="coachs" className="mt-0">
                 <div className="flex items-center justify-between mb-6">
                   <div>
                     <h2 className="font-display text-xl font-bold mb-2">Gestion des coaches</h2>
@@ -1095,7 +1293,7 @@ const AdminPage = () => {
                 </div>
               </TabsContent>
 
-              <TabsContent value="planning" id="planning">
+              <TabsContent value="planning" id="planning" className="mt-0">
                 <div className="flex items-center justify-between mb-6">
                   <div>
                     <h2 className="font-display text-xl font-bold mb-2">Planification des séances</h2>
@@ -1187,107 +1385,6 @@ const AdminPage = () => {
                       )}
                     </TableBody>
                   </Table>
-                </div>
-
-                <div className="mt-8 pt-8 border-t border-border">
-                  <h3 className="font-display text-lg font-bold mb-4">Confirmation des présences</h3>
-                  <p className="text-muted-foreground text-sm mb-6">
-                    Confirmez les séances passées pour valider les présences. Une fois confirmée, la séance apparaîtra comme complétée.
-                  </p>
-
-                  {seances.filter((s) => {
-                    const dateSeance = new Date(s.date + "T" + s.heureDebut);
-                    return dateSeance < new Date() && !s.completee;
-                  }).length === 0 ? (
-                    <div className="text-center py-8 text-muted-foreground">
-                      <CheckCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                      <p className="font-medium">Toutes les séances passées sont confirmées</p>
-                      <p className="text-sm mt-2">Aucune séance passée n'attend de confirmation.</p>
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border border-border overflow-hidden">
-                      <Table>
-                        <TableHeader>
-                          <TableRow className="border-border hover:bg-transparent">
-                            <TableHead>Date</TableHead>
-                            <TableHead>Horaire</TableHead>
-                            <TableHead>Activité</TableHead>
-                            <TableHead>Coach</TableHead>
-                            <TableHead>Salle</TableHead>
-                            <TableHead>Inscrits</TableHead>
-                            <TableHead className="text-right">Action</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {seances
-                            .filter((s) => {
-                              const dateSeance = new Date(s.date + "T" + s.heureDebut);
-                              return dateSeance < new Date() && !s.completee;
-                            })
-                            .sort((a, b) => {
-                              const dateCompare = b.date.localeCompare(a.date);
-                              if (dateCompare !== 0) return dateCompare;
-                              return b.heureDebut.localeCompare(a.heureDebut);
-                            })
-                            .map((seance) => (
-                              <TableRow key={seance.id} className="border-border">
-                                <TableCell className="font-medium">{formatDate(seance.date)}</TableCell>
-                                <TableCell>
-                                  <div className="flex items-center gap-1 text-sm">
-                                    <Clock className="w-3 h-3 text-muted-foreground" />
-                                    {seance.heureDebut} - {seance.heureFin}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge variant="secondary">{coursData[seance.activite]?.nom ?? seance.activite}</Badge>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center gap-1 text-sm">
-                                    <User className="w-3 h-3 text-muted-foreground" />
-                                    {seance.coach}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center gap-1 text-sm">
-                                    <MapPin className="w-3 h-3 text-muted-foreground" />
-                                    {seance.salle}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  {seance.inscrits ?? 0} / {seance.capaciteMax ?? "-"}
-                                </TableCell>
-                                <TableCell className="text-right">
-                                  <Button
-                                    size="sm"
-                                    className="bg-green-600 hover:bg-green-700"
-                                    onClick={async () => {
-                                      try {
-                                        await api.put(`/api/seances/${seance.id}/complete`);
-                                        await refetchSeances();
-                                        toast({
-                                          title: "Présence confirmée",
-                                          description: `La séance du ${formatDate(seance.date)} a été confirmée.`,
-                                        });
-                                      } catch (err: unknown) {
-                                        const e = err as { message?: string };
-                                        toast({
-                                          variant: "destructive",
-                                          title: "Erreur",
-                                          description: e?.message ?? "Erreur lors de la confirmation.",
-                                        });
-                                      }
-                                    }}
-                                  >
-                                    <Check className="w-4 h-4 mr-2" />
-                                    Confirmer présence
-                                  </Button>
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  )}
                 </div>
 
                 <div className="mt-8 pt-8 border-t border-border">

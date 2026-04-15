@@ -44,7 +44,6 @@ import { useTarifs } from "@/contexts/TarifsContext";
 import { useAbonnements } from "@/contexts/AbonnementsContext";
 import { useToast } from "@/hooks/use-toast";
 import { typesReportConfig, statutReportConfig, type TypeReport } from "@/lib/reports";
-import { schemaCarteBancaire, methodesPaiementConfig } from "@/lib/paiement";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -61,8 +60,18 @@ import { Progress } from "@/components/ui/progress";
 
 const VALID_TABS = ["profil", "abonnement", "coach-ia", "reservations", "documents", "signalements"] as const;
 type TabValue = (typeof VALID_TABS)[number];
+const EXPIRED_ALLOWED_TABS: TabValue[] = ["profil", "abonnement"];
 const CIN_REGEX = /^(044|099|144|188)\d{5}$/;
 const TELEPHONE_REGEX = /^[9524]\d{7}$/;
+
+const normalizeTelephoneTn = (value: string) => {
+  let digits = String(value ?? "").replace(/\D/g, "");
+  // Accept +216XXXXXXXX or 216XXXXXXXX and convert to local 8-digit number.
+  if (digits.length === 11 && digits.startsWith("216")) {
+    digits = digits.slice(3);
+  }
+  return digits;
+};
 
 type CoachIaQuota = {
   limit: number;
@@ -154,6 +163,7 @@ const UserPage = () => {
   }, [user?.id, user?.role, refetchReservations]);
 
   const abonnementMembre = abonnementMembreApi ?? (user ? getAbonnementMembre(user.id) : undefined);
+  const isAbonnementExpire = abonnementMembre?.statut === "expire";
   const hasCoachIaPlan = abonnementMembre?.type === "Trimestriel" || abonnementMembre?.type === "Annuel";
   const isCoachIaEligible = Boolean(hasCoachIaPlan && abonnementMembre?.statut === "actif");
   const isCoachIaTrimestriel = Boolean(isCoachIaEligible && abonnementMembre?.type === "Trimestriel");
@@ -416,13 +426,9 @@ const UserPage = () => {
   const [abonnementDialogOpen, setAbonnementDialogOpen] = useState(false);
   const [abonnementSelectionne, setAbonnementSelectionne] = useState<string>("");
   const [paiementDialogOpen, setPaiementDialogOpen] = useState(false);
-  const [paiementCarte, setPaiementCarte] = useState({
-    numeroCarte: "",
-    dateExpiration: "",
-    cvv: "",
-    titulaire: "",
-  });
+  const [methodePaiementRenouvellement, setMethodePaiementRenouvellement] = useState<"paymee" | "especes">("paymee");
   const [planEnCoursPaiement, setPlanEnCoursPaiement] = useState<{ name: string; price: string } | null>(null);
+  const [isRenewalSubmitting, setIsRenewalSubmitting] = useState(false);
   
   // Mettre à jour le profil modifié quand l'utilisateur change
   useEffect(() => {
@@ -470,6 +476,14 @@ const UserPage = () => {
   useEffect(() => {
     if (location.pathname === "/espace-membre") navigate("/espace-membre/profil", { replace: true });
   }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    if (!isAbonnementExpire) return;
+    if (!EXPIRED_ALLOWED_TABS.includes(currentTab)) {
+      navigate("/espace-membre/abonnement", { replace: true });
+    }
+  }, [isAbonnementExpire, currentTab, navigate]);
+
   useEffect(() => {
     if (currentTab === "signalements") refetchReports();
   }, [currentTab, refetchReports]);
@@ -520,19 +534,23 @@ const UserPage = () => {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                className="gap-2"
-                onClick={() => window.dispatchEvent(new Event("coach-ia:open"))}
-                disabled={!isCoachIaEligible}
-              >
-                <Bot className="w-5 h-5" />
-                {isCoachIaEligible ? "Coach IA" : "Coach IA indisponible"}
-              </Button>
-              <Button variant="outline" className="gap-2" onClick={openBadgeModal}>
-                <QrCode className="w-5 h-5" />
-                Mon badge
-              </Button>
+              {!isAbonnementExpire && (
+                <>
+                  <Button
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => window.dispatchEvent(new Event("coach-ia:open"))}
+                    disabled={!isCoachIaEligible}
+                  >
+                    <Bot className="w-5 h-5" />
+                    {isCoachIaEligible ? "Coach IA" : "Coach IA indisponible"}
+                  </Button>
+                  <Button variant="outline" className="gap-2" onClick={openBadgeModal}>
+                    <QrCode className="w-5 h-5" />
+                    Mon badge
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -542,6 +560,10 @@ const UserPage = () => {
               value={currentTab}
               className="w-full"
               onValueChange={(value) => {
+                if (isAbonnementExpire && !EXPIRED_ALLOWED_TABS.includes(value as TabValue)) {
+                  navigate("/espace-membre/abonnement");
+                  return;
+                }
                 if (value === "signalements") refetchReports();
                 navigate(`/espace-membre/${value}`);
               }}
@@ -719,6 +741,30 @@ const UserPage = () => {
                               </div>
                             </div>
                           )}
+                          {abonnementMembre.statut === "expire" && (
+                            <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-2">
+                                  <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5" />
+                                  <div>
+                                    <p className="font-medium text-red-500">Abonnement expiré</p>
+                                    <p className="text-muted-foreground">
+                                      Votre abonnement est expiré. Renouvelez maintenant pour reprendre l'accès.
+                                    </p>
+                                  </div>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setAbonnementSelectionne(abonnementMembre.type);
+                                    setAbonnementDialogOpen(true);
+                                  }}
+                                >
+                                  Renouveler
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                           <div className="flex justify-between">
                             <span className="text-muted-foreground">Prix</span>
                             <span className="font-semibold">{abonnementMembre.prix.toLocaleString("fr-TN")} DT</span>
@@ -737,40 +783,6 @@ const UserPage = () => {
                               <span>{abonnementMembre.renouvellementAuto ? "Oui" : "Non"}</span>
                             </div>
                           )}
-                          <div className="pt-4 border-t border-border flex flex-wrap gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setAbonnementSelectionne(abonnementMembre?.type ?? "");
-                                setAbonnementDialogOpen(true);
-                              }}
-                            >
-                              Renouveler
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                const dateFinAb = abonnementMembre?.dateFin ? new Date(abonnementMembre.dateFin) : null;
-                                const aujourdhui = new Date();
-                                aujourdhui.setHours(0, 0, 0, 0);
-                                if (dateFinAb) dateFinAb.setHours(0, 0, 0, 0);
-                                if (dateFinAb && dateFinAb > aujourdhui) {
-                                  toast({
-                                    variant: "destructive",
-                                    title: "Changer de forfait",
-                                    description: "Vous devez terminer cet abonnement avant de changer. Fin le " + formatDate(abonnementMembre!.dateFin) + ".",
-                                  });
-                                  return;
-                                }
-                                setAbonnementSelectionne("");
-                                setAbonnementDialogOpen(true);
-                              }}
-                            >
-                              Changer de forfait
-                            </Button>
-                          </div>
                         </CardContent>
                       </Card>
                     );
@@ -1463,8 +1475,9 @@ const UserPage = () => {
               <Input
                 id="cin"
                 value={profilModifie.cin}
-                onChange={(e) => setProfilModifie((prev) => ({ ...prev, cin: e.target.value }))}
+                disabled
               />
+              <p className="text-xs text-muted-foreground">Le CIN est verrouille et ne peut pas etre modifie.</p>
             </div>
           </div>
           <DialogFooter>
@@ -1487,8 +1500,8 @@ const UserPage = () => {
                   return;
                 }
 
-                const normalizedCin = String(profilModifie.cin ?? "").replace(/\D/g, "");
-                const normalizedTelephone = String(profilModifie.telephone ?? "").replace(/\D/g, "");
+                const normalizedCin = String(user?.cin ?? profilModifie.cin ?? "").replace(/\D/g, "");
+                const normalizedTelephone = normalizeTelephoneTn(profilModifie.telephone ?? "");
 
                 if (!TELEPHONE_REGEX.test(normalizedTelephone)) {
                   toast({
@@ -1689,7 +1702,7 @@ const UserPage = () => {
                   }
                 }
                 setPlanEnCoursPaiement({ name: planSelectionne.name, price: planSelectionne.price });
-                setPaiementCarte({ numeroCarte: "", dateExpiration: "", cvv: "", titulaire: "" });
+                setMethodePaiementRenouvellement("paymee");
                 setPaiementDialogOpen(true);
               }}
             >
@@ -1700,7 +1713,7 @@ const UserPage = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Paiement par carte (montant + infos carte, vérification en base) */}
+      {/* Dialog: Choix du mode de paiement (renouvellement) */}
       <Dialog
         open={paiementDialogOpen}
         onOpenChange={(open) => {
@@ -1710,16 +1723,12 @@ const UserPage = () => {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Paiement par carte (CB, Visa, Mastercard)</DialogTitle>
+            <DialogTitle>Mode de paiement</DialogTitle>
             <DialogDescription>
-              Saisissez les coordonnées de la carte. Le paiement est validé si la carte existe en base et que le solde est suffisant (simulation académique).
+              Choisissez Paymee ou Espèces. Votre demande de renouvellement sera envoyée à l'administration pour validation/refus.
             </DialogDescription>
           </DialogHeader>
-          <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
-            {methodesPaiementConfig.carte_bancaire.contraintes.map((c, i) => (
-              <li key={i}>{c}</li>
-            ))}
-          </ul>
+
           <div className="space-y-4 pt-2">
             <div className="flex justify-between items-center rounded-lg bg-muted/50 p-3">
               <span className="text-muted-foreground font-medium">Montant</span>
@@ -1727,43 +1736,32 @@ const UserPage = () => {
                 {planEnCoursPaiement?.price ?? "0"} DT
               </span>
             </div>
-            <div className="space-y-2">
-              <Label>Numéro de carte (13-19 chiffres)</Label>
-              <Input
-                placeholder="1234567890123456"
-                value={paiementCarte.numeroCarte}
-                onChange={(e) => setPaiementCarte((p) => ({ ...p, numeroCarte: e.target.value.replace(/\D/g, "").slice(0, 19) }))}
-                maxLength={19}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-2">
-                <Label>Expiration (MM/AA)</Label>
-                <Input
-                  placeholder="12/28"
-                  value={paiementCarte.dateExpiration}
-                  onChange={(e) => setPaiementCarte((p) => ({ ...p, dateExpiration: e.target.value }))}
-                  maxLength={5}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>CVV (3 ou 4 chiffres)</Label>
-                <Input
-                  placeholder="123"
-                  type="password"
-                  value={paiementCarte.cvv}
-                  onChange={(e) => setPaiementCarte((p) => ({ ...p, cvv: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
-                  maxLength={4}
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Titulaire de la carte</Label>
-              <Input
-                placeholder={user ? `${user.prenom} ${user.nom}` : "Jean Dupont"}
-                value={paiementCarte.titulaire}
-                onChange={(e) => setPaiementCarte((p) => ({ ...p, titulaire: e.target.value }))}
-              />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setMethodePaiementRenouvellement("paymee")}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  methodePaiementRenouvellement === "paymee"
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-card/50 hover:bg-muted/50"
+                }`}
+              >
+                <p className="font-medium">Paymee</p>
+                <p className="text-xs text-muted-foreground mt-1">Paiement en ligne (sandbox).</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMethodePaiementRenouvellement("especes")}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  methodePaiementRenouvellement === "especes"
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-card/50 hover:bg-muted/50"
+                }`}
+              >
+                <p className="font-medium">Espèces</p>
+                <p className="text-xs text-muted-foreground mt-1">Paiement à l'accueil de la salle.</p>
+              </button>
             </div>
           </div>
           <DialogFooter>
@@ -1771,36 +1769,12 @@ const UserPage = () => {
               Annuler
             </Button>
             <Button
+              disabled={isRenewalSubmitting}
               onClick={async () => {
                 if (!user || !planEnCoursPaiement) return;
-                const parsed = schemaCarteBancaire.safeParse(paiementCarte);
-                if (!parsed.success) {
-                  toast({
-                    variant: "destructive",
-                    title: "Données invalides",
-                    description: parsed.error.errors.map((e) => e.message).join(", "),
-                  });
-                  return;
-                }
-                const montantNum = parseFloat(planEnCoursPaiement.price.replace(/\s/g, ""));
-                try {
-                  await api.post("/api/paiements", {
-                    montant: montantNum,
-                    numero_carte: paiementCarte.numeroCarte,
-                    date_expiration: paiementCarte.dateExpiration,
-                    titulaire: paiementCarte.titulaire,
-                    cvv: paiementCarte.cvv,
-                  });
-                } catch (err: unknown) {
-                  const e = err as { data?: { message?: string }; message?: string };
-                  const msg = e?.data?.message ?? e?.message ?? "Paiement refusé. Carte invalide ou solde insuffisant.";
-                  toast({
-                    variant: "destructive",
-                    title: "Paiement refusé",
-                    description: msg,
-                  });
-                  return;
-                }
+
+                setIsRenewalSubmitting(true);
+
                 try {
                   await api.post("/api/inscriptions", {
                     user_id: user.id,
@@ -1813,26 +1787,78 @@ const UserPage = () => {
                     assurance: true,
                     photo: true,
                     type_abonnement_demande: planEnCoursPaiement.name,
-                    methode_paiement: "carte_bancaire",
+                    methode_paiement: methodePaiementRenouvellement,
                   });
+
+                  if (methodePaiementRenouvellement === "paymee") {
+                    const amount = Number.parseFloat(
+                      String(planEnCoursPaiement.price)
+                        .replace(/,/g, ".")
+                        .replace(/[^\d.]/g, "")
+                    );
+
+                    if (!Number.isFinite(amount) || amount <= 0) {
+                      throw new Error("Montant Paymee invalide.");
+                    }
+
+                    const base = window.location.origin;
+                    const paymentRes = await api.post<{
+                      success: boolean;
+                      payment_url?: string;
+                      message?: string;
+                    }>("/api/paiements/create-payment", {
+                      amount,
+                      plan_type: planEnCoursPaiement.name,
+                      first_name: user.prenom || "Client",
+                      last_name: user.nom || "FitZone",
+                      email: user.email,
+                      phone: user.telephone || "11111111",
+                      note: `renouvellement abonnement - ${planEnCoursPaiement.name}`,
+                      orderId: `renouvellement-${Date.now()}`,
+                      return_url: `${base}/payment-success`,
+                      cancel_url: `${base}/payment-fail`,
+                    });
+
+                    if (!paymentRes.success || !paymentRes.payment_url) {
+                      throw new Error(paymentRes.message || "Impossible de créer le paiement Paymee.");
+                    }
+
+                    toast({
+                      title: "Redirection Paymee",
+                      description: "Votre demande est créée. Redirection vers Paymee pour payer.",
+                    });
+
+                    window.location.href = paymentRes.payment_url;
+                    return;
+                  }
+
                   toast({
-                    title: "Paiement enregistré et demande envoyée",
-                    description: `Votre paiement et votre demande pour le forfait "${planEnCoursPaiement.name}" ont été enregistrés. L'administrateur validera sous peu.`,
+                    title: "Demande de renouvellement envoyée",
+                    description: `Votre demande (Espèces) pour le forfait "${planEnCoursPaiement.name}" a été envoyée. L'administrateur peut valider ou refuser.`,
                   });
-                } catch {
+
+                  setPaiementDialogOpen(false);
+                  setAbonnementDialogOpen(false);
+                  setAbonnementSelectionne("");
+                  setPlanEnCoursPaiement(null);
+                } catch (error) {
+                  const message = error instanceof Error ? error.message : "Impossible d'envoyer la demande de renouvellement.";
                   toast({
                     variant: "destructive",
                     title: "Erreur",
-                    description: "Paiement enregistré mais envoi de la demande a échoué. Contactez l'accueil.",
+                    description: message,
                   });
+                  return;
+                } finally {
+                  setIsRenewalSubmitting(false);
                 }
-                setPaiementDialogOpen(false);
-                setAbonnementDialogOpen(false);
-                setAbonnementSelectionne("");
-                setPlanEnCoursPaiement(null);
               }}
             >
-              Payer et envoyer la demande
+              {isRenewalSubmitting
+                ? "Traitement..."
+                : methodePaiementRenouvellement === "paymee"
+                  ? "Payer avec Paymee"
+                  : "Envoyer la demande"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,12 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
 import Footer from "@/components/Footer";
+import { api } from "@/lib/api";
 import { MapPin, Phone, Mail, Clock } from "lucide-react";
 
-const FITZONE_COORDO = {
+const DEFAULT_FITZONE_COORDO = {
   nom: "Fit Zone",
+  aboutText:
+    "Fit Zone est une salle de sport moderne pensée pour tous les niveaux. Notre mission est de vous offrir un encadrement sérieux, des équipements performants et une ambiance motivante pour transformer vos objectifs en résultats durables.",
   adresse: "3 Rue Salah Ayach",
   ville: "Le Kef, Tunisie",
   telephone: "+216 96094360",
@@ -19,6 +22,7 @@ const FITZONE_COORDO = {
 
 const Index = () => {
   const location = useLocation();
+  const [fitzoneCoordo, setFitzoneCoordo] = useState(DEFAULT_FITZONE_COORDO);
 
   useEffect(() => {
     if (location.hash !== "#a-propos") return;
@@ -29,6 +33,26 @@ const Index = () => {
     }, 100);
     return () => clearTimeout(t);
   }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchSettings = async () => {
+      try {
+        const res = await api.get<{ success: boolean; settings?: Partial<typeof DEFAULT_FITZONE_COORDO> }>(
+          "/api/site-settings/public"
+        );
+        if (!cancelled && res.success && res.settings) {
+          setFitzoneCoordo((prev) => ({ ...prev, ...res.settings }));
+        }
+      } catch {
+        if (!cancelled) setFitzoneCoordo(DEFAULT_FITZONE_COORDO);
+      }
+    };
+    fetchSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen bg-background">
@@ -50,39 +74,38 @@ const Index = () => {
           </div>
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             <div className="space-y-6 p-6 rounded-2xl bg-card/50 border border-border/50 backdrop-blur-sm card-hover-lift animate-fade-in-up delay-200">
-              <h3 className="font-display text-2xl font-bold">{FITZONE_COORDO.nom}</h3>
+              <h3 className="font-display text-2xl font-bold">{fitzoneCoordo.nom}</h3>
               <p className="text-muted-foreground leading-relaxed">
-                Cours collectifs, coaching personnalisé et suivi progressif: tout est réuni pour vous aider
-                à gagner en force, en endurance et en confiance.
+                {fitzoneCoordo.aboutText}
               </p>
               <ul className="space-y-4">
                 <li className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-primary shrink-0 mt-0.5" />
                   <span className="text-muted-foreground">
-                    {FITZONE_COORDO.adresse}
+                    {fitzoneCoordo.adresse}
                     <br />
-                    {FITZONE_COORDO.ville}
+                    {fitzoneCoordo.ville}
                   </span>
                 </li>
                 <li className="flex items-center gap-3">
                   <Phone className="w-5 h-5 text-primary shrink-0" />
-                  <a href={`tel:${FITZONE_COORDO.telephone.replace(/\s/g, "")}`} className="text-muted-foreground hover:text-primary transition-colors">
-                    {FITZONE_COORDO.telephone}
+                  <a href={`tel:${fitzoneCoordo.telephone.replace(/\s/g, "")}`} className="text-muted-foreground hover:text-primary transition-colors">
+                    {fitzoneCoordo.telephone}
                   </a>
                 </li>
                 <li className="flex items-center gap-3">
                   <Mail className="w-5 h-5 text-primary shrink-0" />
-                  <a href={`mailto:${FITZONE_COORDO.email}`} className="text-muted-foreground hover:text-primary transition-colors">
-                    {FITZONE_COORDO.email}
+                  <a href={`mailto:${fitzoneCoordo.email}`} className="text-muted-foreground hover:text-primary transition-colors">
+                    {fitzoneCoordo.email}
                   </a>
                 </li>
                 <li className="flex items-center gap-3">
                   <Clock className="w-5 h-5 text-primary shrink-0" />
-                  <span className="text-muted-foreground">{FITZONE_COORDO.horaires}</span>
+                  <span className="text-muted-foreground">{fitzoneCoordo.horaires}</span>
                 </li>
               </ul>
               <a
-                href={FITZONE_COORDO.googleMapsLink}
+                href={fitzoneCoordo.googleMapsLink}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 text-primary hover:underline font-medium"
@@ -94,7 +117,7 @@ const Index = () => {
             <div className="rounded-2xl overflow-hidden border border-border bg-muted/30 aspect-video min-h-[280px] shadow-lg card-hover-lift animate-fade-in-up delay-300">
               <iframe
                 title="Localisation Fit Zone sur Google Maps"
-                src={FITZONE_COORDO.googleMapsEmbedUrl}
+                src={fitzoneCoordo.googleMapsEmbedUrl}
                 width="100%"
                 height="100%"
                 style={{ border: 0, minHeight: 280 }}

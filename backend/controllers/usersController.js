@@ -5,7 +5,13 @@ const { generateId } = require('../utils/helpers');
 const CIN_POLICY_REGEX = /^(044|099|144|188)\d{5}$/;
 const TELEPHONE_POLICY_REGEX = /^[9524]\d{7}$/;
 const normalizeCin = (cin) => String(cin ?? '').replace(/\D/g, '');
-const normalizeTelephone = (telephone) => String(telephone ?? '').replace(/\D/g, '');
+const normalizeTelephone = (telephone) => {
+  let digits = String(telephone ?? '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('216')) {
+    digits = digits.slice(3);
+  }
+  return digits;
+};
 
 const normalizeEmail = (email) => String(email ?? '').trim().toLowerCase();
 

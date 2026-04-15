@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "db:setup": "node ../database/setup.cjs",
+    "db:seed": "node ../database/seed.cjs",
     "test:reminders": "node scripts/testReminders.js"
   },
   "dependencies": {

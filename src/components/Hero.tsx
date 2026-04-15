@@ -13,7 +13,7 @@ interface HomeStats {
 }
 
 const Hero = () => {
-  const { isAuthenticated, isMembreActif } = useAuth();
+  const { isAuthenticated, isMembreActif, isAdmin } = useAuth();
   const [stats, setStats] = useState<HomeStats>({
     membresActifs: 0,
     coachesExperts: 0,
@@ -85,7 +85,14 @@ const Hero = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-4 hero-line-btns">
-              {isAuthenticated && isMembreActif ? (
+              {isAdmin ? (
+                <Button className="btn-primary-glow flex items-center gap-2 text-lg" asChild>
+                  <Link to="/admin#dashboard">
+                    Dashboard Admin
+                    <ArrowRight className="w-5 h-5" />
+                  </Link>
+                </Button>
+              ) : isAuthenticated && isMembreActif ? (
                 <Button className="btn-primary-glow flex items-center gap-2 text-lg" asChild>
                   <Link to="/espace-membre">
                     <Sparkles className="w-5 h-5" />

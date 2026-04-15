@@ -542,6 +542,49 @@
     left: 0;
   }
 
+  .chart-curve-animated {
+    transition: transform 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+  }
+
+  .chart-curve-animated canvas {
+    transition: transform 0.35s ease, filter 0.35s ease;
+  }
+
+  .chart-curve-animated:hover {
+    transform: translateY(-2px);
+    border-color: hsl(43 73% 47% / 0.4);
+    box-shadow: 0 10px 24px hsl(43 73% 47% / 0.14);
+  }
+
+  .chart-curve-animated:hover canvas {
+    transform: scale(1.01);
+    filter: drop-shadow(0 6px 14px hsl(43 73% 47% / 0.25));
+  }
+
+  .dashboard-element-animated {
+    transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease, background-color 0.28s ease;
+    will-change: transform;
+  }
+
+  .dashboard-element-animated:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px hsl(43 73% 47% / 0.12);
+    border-color: hsl(43 73% 47% / 0.34);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chart-curve-animated,
+    .chart-curve-animated:hover,
+    .chart-curve-animated canvas,
+    .chart-curve-animated:hover canvas,
+    .dashboard-element-animated,
+    .dashboard-element-animated:hover {
+      transition: none;
+      transform: none;
+      filter: none;
+    }
+  }
+
   /* High contrast mode */
   .high-contrast {
     --background: 0 0% 0%;

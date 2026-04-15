@@ -48,6 +48,10 @@ function mapApiToAbonnement(a: Record<string, unknown>): Abonnement {
     membreNom: String(a.membre_nom ?? ""),
     membreEmail: String(a.membre_email ?? ""),
     membreTel: String(a.membre_tel ?? ""),
+    membreSexe:
+      a.membre_sexe === "homme" || a.membre_sexe === "femme"
+        ? (a.membre_sexe as "homme" | "femme")
+        : null,
     membreProfilePhotoPath: a.membre_profile_photo_path != null ? String(a.membre_profile_photo_path) : null,
     type,
     prix,

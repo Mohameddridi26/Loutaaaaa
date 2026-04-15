@@ -29,6 +29,7 @@ const getAllAbonnements = async (req, res) => {
         CONCAT(u.prenom, ' ', u.nom) as membre_nom,
         u.email as membre_email,
         u.telephone as membre_tel,
+        u.sexe as membre_sexe,
         u.profile_photo_path as membre_profile_photo_path,
         (SELECT i.methode_paiement FROM inscriptions i 
          WHERE i.user_id = a.user_id AND i.statut = 'valide' 
